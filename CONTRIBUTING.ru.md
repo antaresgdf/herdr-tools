@@ -9,7 +9,7 @@
 
 ## Что нужно
 
-Go, Node ≥ 22, npm и make. Для `make herdr` ещё нужен rsync, для `make check-linux` — docker, для `make publish` —
+Go, Node ≥ 22, npm и make. Для `make herdr` ещё нужен rsync, для `make check-linux` и `make ci-linux` — docker, для `make publish` —
 `gh`, вошедший в GitHub. `make lint` проверяет типы модов по API установленного Herdr, поэтому Herdr должен быть установлен.
 
 ## Устройство репозитория
@@ -47,6 +47,8 @@ tools/                  dist.mjs (сборка), release.mjs (закреплен
 ```sh
 make lint            # копии shared/, node --check, tsc по API установленного Herdr, sh -n скрипта установки, gofmt и go vet
 make test            # node --test, go test -race, тесты lspd
+make ci              # перед push: тесты GitHub на свежем клоне последнего коммита, в UTC и с пустым HOME
+make ci-linux        # то же в контейнере Ubuntu: находит и то, что на Linux иначе
 make check-bots      # интеграционные тесты ботов со своим ядром hc, временным HOME и подставными агентами
 make eval-bots       # проверка промптов памяти с настоящим Codex по умолчанию или make eval-bots AGENT=claude
 make install         # релиз для этого компьютера в dist/ и его установка тем же скриптом, что у модов

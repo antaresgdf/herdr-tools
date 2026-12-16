@@ -1,4 +1,4 @@
-.PHONY: all lint test types dist install herdr uninstall check check-linux check-bots check-chat eval-bots herdr-check release publish sync-shared sync-upstream check-upstream measure-remote
+.PHONY: all lint test types dist install herdr uninstall check ci ci-linux check-linux check-bots check-chat eval-bots herdr-check release publish sync-shared sync-upstream check-upstream measure-remote
 
 # Herdr's home: HERDR_APP_HOME when set, as for Herdr itself.
 HERDR_HOME ?= $(or $(HERDR_APP_HOME),$(HOME)/.config/herdr-app)
@@ -53,6 +53,14 @@ release: dist
 
 publish:
 	node tools/release.mjs publish
+
+# Before a push: what GitHub's tests (.github/workflows/test.yml) would say of the last
+# commit. ci runs them here, ci-linux in an Ubuntu container (docker).
+ci:
+	node tools/ci.mjs
+
+ci-linux:
+	node tools/ci.mjs linux
 
 # The Linux releases in containers (docker): the install herdr-tools install -on does,
 # the CLIs, the mods' command under dash, Node and the language servers.

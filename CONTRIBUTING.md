@@ -7,7 +7,7 @@ for the design behind it, see [docs/concepts.md](docs/concepts.md).
 
 ## Requirements
 
-Go, Node ≥ 22, npm and make. `make herdr` also needs rsync, `make check-linux` docker, `make publish` `gh`
+Go, Node ≥ 22, npm and make. `make herdr` also needs rsync, `make check-linux` and `make ci-linux` docker, `make publish` `gh`
 signed in to GitHub. `make lint` type-checks the mods against the installed Herdr's API, so Herdr must be installed.
 
 ## Repository layout
@@ -45,6 +45,8 @@ Edit a shared module in `shared/`, then run `make sync-shared`. A copy in `mods/
 ```sh
 make lint            # shared/ copies, node --check, tsc against the installed Herdr's API, sh -n of the install script, gofmt and go vet
 make test            # node --test, go test -race, lspd tests
+make ci              # before a push: GitHub's tests on a fresh clone of the last commit, in UTC, with an empty HOME
+make ci-linux        # the same in an Ubuntu container, which also finds what differs on Linux
 make check-bots      # bot integration tests with a private hc core, temporary HOME and fake agents
 make eval-bots       # live memory prompt checks with Codex by default, or make eval-bots AGENT=claude
 make install         # this computer's release into dist/ and its install by the same script the mods use

@@ -197,7 +197,7 @@ func TestLoginPathAndPrecheck(t *testing.T) {
 	if r.Status != "running" || r.Precheck.Code == nil || *r.Precheck.Code != 0 || r.Precheck.Output != f.ID || !strings.Contains(f.sent[0], botrun.Foreign(f.ID)) || len(f.state().LastSlot) != 0 || len(f.inbox()) != 2 {
 		t.Fatal(r, f.sent, f.inbox())
 	}
-	t.Setenv("PATH", "/bin")
+	t.Setenv("PATH", t.TempDir()) // not /bin: on Linux it is /usr/bin, which may have a real gh
 	check(t, os.WriteFile(filepath.Join(dir, "gh"), []byte("#!/bin/sh\necho '"+prBody(statusOK)+"'\n"), 0700))
 	if v, err := f.d.read()[0].readPR(t.Context(), prRef); err != nil || !v.ready() {
 		t.Error(v, err)
