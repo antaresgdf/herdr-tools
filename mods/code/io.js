@@ -7,7 +7,7 @@ import * as fs from "fs/promises";
 import { sortEntries, parseStatus } from "./lib/tree.js";
 import { filesArgs, rgArgs, parseRg } from "./lib/search.js";
 import { fromBase64 } from "./lib/bytes.js";
-import { join } from "./lib/paths.js";
+import { dirname, join } from "./lib/paths.js";
 import { rg, tool, toolArgv } from "./env.js";
 import { execOn, holdSlot, refusal, MachineAway, MachineBusy } from "./machines.js";
 
@@ -107,6 +107,16 @@ export async function readFile(path, on) {
   const [kind, size] = r.stdout.slice(0, nl < 0 ? undefined : nl).split(" ");
   if (kind !== "text") return { kind, size: Number(size) || 0 };
   return { kind, size: Number(size), raw: r.stdout.slice(nl + 1) };
+}
+
+// filePlace says where a file of this computer really is: {folder, file}, its
+// folder without links, and the file a link names (the path itself for none).
+// Changes on disk are told by these paths.
+/** @param {string} path @returns {Promise<{ folder: string, file: string }>} */
+export async function filePlace(path) {
+  const r = await sh('cd "$1" 2>/dev/null && printf "%s\\0" "$(pwd -P)"; [ -L "$2" ] && readlink -f -- "$2"; exit 0', [dirname(path), path], null);
+  const [folder, link] = r.stdout.includes("\0") ? r.stdout.split("\0") : [dirname(path), ""];
+  return { folder, file: link.replace(/\n$/, "") || join(folder, path.slice(path.lastIndexOf("/") + 1)) };
 }
 
 // statStamp gives the stamp of a file on another machine, null when it is

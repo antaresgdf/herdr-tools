@@ -8,11 +8,11 @@ shot() { # имя ширина высота
     --window-size="$2,$3" --screenshot="$PWD/$1.png" "file://$PWD/mockups.html#$1" >/dev/null 2>&1
 }
 shot window 1440 900
-shot panel-views 1340 860
-shot panel-states 1340 700
+shot panel-views 1592 880
+shot panel-states 1504 758
 shot dialog-overview 800 680
-shot dialog-automations 1560 680
+shot dialog-automations 800 680
 shot dialog-memory 800 680
-shot new-bot 1560 680
-shot dialog-tools-channels 1560 680
+shot dialog-channels 1560 472
+shot new-bot 1560 720
 shot first-run 1440 760

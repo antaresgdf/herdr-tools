@@ -13,7 +13,8 @@
     },
     {
       "from": "sheet-tabs",
-      "to": "sheet-tabs-ws"
+      "to": "sheet-tabs-ws",
+      "fork": true
     }
   ]
 }

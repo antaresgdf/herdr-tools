@@ -1,0 +1,10 @@
+{
+  "name": "Agent watch",
+  "description": "Pick a project in chat. Review changes when an agent finishes.",
+  "requirements": [
+    { "name": "Git", "check": "git --version", "hint": "Install Git." }
+  ],
+  "questions": "which project folder to watch. Set the shell variable project to its absolute path, preserving spaces and quotes",
+  "rule": "a_agentwatch",
+  "filter": "-on \"herdr.agent_done project=$project\""
+}

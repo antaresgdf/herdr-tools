@@ -78,6 +78,9 @@ func (p Paths) version(v string) string { return filepath.Join(p.versions(), v) 
 // Current is the link to the release in use: what the mods run.
 func (p Paths) Current() string { return filepath.Join(p.Data, "current") }
 
+// BotsDir is shared by hooks and the CLI even when their XDG settings differ.
+func BotsDir(home string) string { return filepath.Join(home, ".local/share/herdr-bots") }
+
 // LSP holds the language-server packages, shared by releases.
 func (p Paths) LSP() string { return filepath.Join(p.Data, "lsp") }
 
@@ -95,10 +98,10 @@ func (p Paths) ours(link string) bool {
 }
 
 // LinkedCLIs are the CLIs linked into BinDir for people to run.
-var LinkedCLIs = []string{"ws", "herdr-tools"}
+var LinkedCLIs = []string{"ws", "herdr-bots", "herdr-tools"}
 
 // releaseCLIs are the programs every release has in bin/, as words for a shell.
-const releaseCLIs = "ws herdr-agents herdr-tools rg"
+const releaseCLIs = "ws herdr-agents herdr-bots herdr-tools rg"
 
 // SumsFile is the SHA256SUMS a release was checked against, kept in its
 // folder: herdr-tools install -on checks other machines' archives with it.

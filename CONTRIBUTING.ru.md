@@ -16,7 +16,7 @@ Go, Node ≥ 22, npm и make. Для `make herdr` ещё нужен rsync, дл�
 
 ```
 layouts/herdr-ws.json   layout «Herdr + ws»: собирает моды ниже в одно окно
-keys.json               клавиши редактора: агент объединяет их с keys.json Herdr
+keys.json               клавиши редактора, глобальные и layout (объединить с keys.json Herdr)
 RECIPE.md, preview.png  запись галереи Herdr: описание для агента и снимок окна
 LICENSE                 MIT
 mods/
@@ -24,7 +24,8 @@ mods/
   ws-git/               проекты ws (моно- и мультирепо), панель Repos  docs/ws-git.ru.md
   sheet-side-ws/        форк встроенного sheet-side: пространства по проектам ws   docs/sidebar.ru.md
   herdr-agents/         Agents settings, лимиты, активность           docs/agents.ru.md
-  sheet-tabs-ws/        клон встроенного sheet-tabs                   docs/agents.ru.md#клоны-встроенных-модов
+  herdr-bots/           панель Bots, вкладки, диалоги и уведомления   docs/bots.ru.md
+  sheet-tabs-ws/        форк встроенного sheet-tabs                   docs/agents.ru.md#клоны-встроенных-модов
   new-menu-ws/          форк встроенного new-menu (меню «+»)          docs/agents.ru.md#клоны-встроенных-модов
 shared/                 модули нескольких модов; копии в mods/ пишет tools/sync-shared.mjs
   contracts.js          имена модов, блоков layout и shared-ключей, на которые моды опираются друг у друга
@@ -32,7 +33,7 @@ shared/                 модули нескольких модов; копии
   release.js            релиз, который моды ставят: версия, адрес на GitHub, SHA-256 его SHA256SUMS (пишет make release)
   bootstrap.js          скрипт установки релиза: моды запускают его, make install — тоже
 upstream/               снимки встроенных модов, от которых отошли форки
-ws/                     Go: CLI ws, herdr-agents, herdr-tools (установщик), herdr-git (bin/git на macOS)   ws/README.ru.md
+ws/                     Go: CLI ws, herdr-agents, herdr-bots, herdr-tools (установщик), herdr-git (bin/git на macOS)   ws/README.ru.md
 lspd/                   демон языковых серверов и его пакеты (packages/)     lspd/README.ru.md
 tools/                  dist.mjs (сборка), release.mjs (закрепление и публикация), bootstrap.mjs (установка dist/),
                         vendor.mjs (клоны), sync-shared.mjs, deps.json (rg, Node, git для macOS с SHA-256)
@@ -46,6 +47,8 @@ tools/                  dist.mjs (сборка), release.mjs (закреплен
 ```sh
 make lint            # копии shared/, node --check, tsc по API установленного Herdr, sh -n скрипта установки, gofmt и go vet
 make test            # node --test, go test -race, тесты lspd
+make check-bots      # интеграционные тесты ботов со своим ядром hc, временным HOME и подставными агентами
+make eval-bots       # проверка промптов памяти с настоящим Codex по умолчанию или make eval-bots AGENT=claude
 make install         # релиз для этого компьютера в dist/ и его установка тем же скриптом, что у модов
 make herdr           # моды и layout этой копии в домашнюю папку Herdr, поверх прежних (разработка)
 make check           # lint, test, install, herdr, check-upstream, herdr-app check каждого мода, herdr-tools doctor
@@ -57,9 +60,19 @@ make sync-upstream   # после обновления Herdr: клоны зан�
 
 Запускайте `make lint` до `make test`. Исправление или изменение поведения приходит с тестом, который его показывает.
 
+Обе цели для ботов запускайте отдельно из корня репозитория. Для `make check-bots` нужны Python 3.9+
+и `hc` (проверено с 0.1.23). После изменения промпта или модели уборки памяти выполните `make eval-bots`,
+войдя в аккаунт выбранного агента. Оба прохода работают на тестовых копиях, используют настоящие инструменты
+и расходуют лимиты плана. Тест печатает путь к папке с diff. Просмотрите оба прохода.
+
 С чего начать:
 
 - Команды `ws`: `ws/cmd/ws`, `ws/internal/*`; см. [ws/README.ru.md](ws/README.ru.md#разработка).
+- Для [ботов](docs/bots.ru.md) начните с `ws/cmd/herdr-bots`. В `ws/internal/` пакет `daemon` планирует
+  работу с помощью `automation`, `schedule` и `botrun`. За терминалы и события отвечают `hcx` и `source/herdr`.
+  `bot`, `botjournal`, `bothist` и `botitem` ведут дома, переписку, историю файлов и дела.
+  `botrun/records` работает с файлами запусков и Inbox. `agent` запускает оба прохода для `tidyup`.
+  Пакет `botevals` проверяет промпты на настоящих моделях.
 - Логика модов без импорта `herdr` лежит в обычных модулях, рядом с ними тесты `node --test`
   (например, `mods/sheet-side-ws/group.js`, `shared/catalog.js`).
 - Новый языковой сервер: [lspd/README.ru.md](lspd/README.ru.md#новый-сервер).
@@ -67,8 +80,10 @@ make sync-upstream   # после обновления Herdr: клоны зан�
 
 ## API между модами и CLI
 
-`API` в `ws/internal/version` и в `shared/tools.js`: поднимайте обе вместе при любом изменении команд или JSON,
-которое старый мод прочитал бы неверно. Мод, который находит CLI с другим API, ставит релиз, который называет сам.
+Поднимайте `API` в `ws/internal/version` и `shared/tools.js` вместе в каждом релизе, где модам нужны
+новые команды или флаги CLI либо прежний мод неверно прочитал бы команду или её JSON. Мод, который находит
+CLI с другим API, ставит релиз, который называет сам. Поддерживайте соответствие `mods/herdr-bots/fixtures/`
+тестам команд на Go и моду.
 
 ## Документация
 

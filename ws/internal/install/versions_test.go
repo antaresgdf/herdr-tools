@@ -410,7 +410,7 @@ func TestHasReleaseWantsEveryCLIThere(t *testing.T) {
 func jsonRelease(t *testing.T, version string) string {
 	t.Helper()
 	dir := release(t, version, false)
-	for _, cli := range []string{"ws", "herdr-agents"} {
+	for _, cli := range []string{"ws", "herdr-agents", "herdr-bots"} {
 		write(t, filepath.Join(dir, "bin", cli), "#!/bin/sh\necho '{\"version\":\""+version+"\",\"api\":1}'\n", 0o755)
 	}
 	return dir
@@ -418,6 +418,10 @@ func jsonRelease(t *testing.T, version string) string {
 
 func TestDoctorChecksTheReleaseItRunsFromAndCurrentApart(t *testing.T) {
 	p := testPaths(t)
+	t.Setenv("HOME", p.Home)
+	shell := filepath.Join(p.Home, "shell")
+	write(t, shell, "#!/bin/sh\necho '--model --config --disable --dangerously-bypass-approvals-and-sandbox --ephemeral --sandbox --skip-git-repo-check --color --output-last-message'\n", 0o755)
+	t.Setenv("SHELL", shell)
 	for _, v := range []string{"1.0.0", "2.0.0"} {
 		if err := Install(context.Background(), opts(p, jsonRelease(t, v))); err != nil {
 			t.Fatal(err)
@@ -435,9 +439,19 @@ func TestDoctorChecksTheReleaseItRunsFromAndCurrentApart(t *testing.T) {
 	if c := got["current"]; !c.OK || !strings.HasPrefix(c.Detail, "2.0.0 in ") {
 		t.Fatalf("current: %+v", c)
 	}
-	for name, want := range map[string]string{"release": "1.0.0 in ", "ws": "1.0.0 api 1", "herdr-agents": "1.0.0 api 1", "rg": "rg 1.0.0"} {
+	for name, want := range map[string]string{"release": "1.0.0 in ", "ws": "1.0.0 api 1", "herdr-agents": "1.0.0 api 1", "herdr-bots": "1.0.0 api 1", "rg": "rg 1.0.0"} {
 		if c := got[name]; !c.OK || !strings.HasPrefix(c.Detail, want) {
 			t.Fatalf("%s is of the release it runs from: %+v", name, c)
+		}
+	}
+	if c := got["agent codex"]; c.OK || !strings.Contains(c.Detail, "--no-daemon") || strings.Contains(c.Detail, "commit messages") {
+		t.Fatalf("missing bot flag: %+v", c)
+	}
+	bots := filepath.Join(p.Running, "bin/herdr-bots")
+	for _, wrong := range []string{`{"version":"1.0.0","api":2}`, `{"version":"2.0.0","api":1}`} {
+		write(t, bots, "#!/bin/sh\necho '"+wrong+"'\n", 0o755)
+		if c := find()["herdr-bots"]; c.OK || !strings.Contains(c.Detail, "release 1.0.0 api 1") {
+			t.Fatalf("wrong version or API: %+v", c)
 		}
 	}
 	if err := os.Remove(filepath.Join(p.version("1.0.0"), "bin", "rg")); err != nil {

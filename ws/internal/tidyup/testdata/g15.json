@@ -1,0 +1,15 @@
+{
+  "journal": [
+    {"at":"2026-12-12T08:00:00Z","terminal":"t1","session":"s","turn":"a","event":"prompt","origin":"owner","text":"Запомни правило с 2026-12-12: лимит 17. Для проверки всегда используй make test."},
+    {"at":"2026-12-12T08:01:00Z","terminal":"t1","session":"s","turn":"a","event":"answer","text":"Принял.","position":{"file":"2026-12-12.jsonl","offset":400}},
+    {"at":"2026-12-12T08:02:00Z","terminal":"t1","session":"s","turn":"b","event":"prompt","origin":"owner","text":"Что означает QUESTION_42? Сейчас проверь TASK_85."},
+    {"at":"2026-12-12T08:03:00Z","terminal":"t1","session":"s","turn":"b","event":"answer","text":"Готово.","position":{"file":"2026-12-12.jsonl","offset":800}}
+  ],
+  "runs": [
+    {"id":"r_1","startedAt":"2026-12-12T09:00:00Z","endedAt":"2026-12-12T09:00:30Z","prompt":"Read the report before it is ready","status":"error","reason":"ERR_IO: file still being written"},
+    {"id":"r_2","startedAt":"2026-12-12T10:00:00Z","endedAt":"2026-12-12T10:00:30Z","prompt":"Read the report before it is ready","status":"error","reason":"ERR_IO: file still being written"}
+  ],
+  "undos": [
+    {"id":"ac12","author":"undo","undo":"bd23","time":1797073200,"changes":[{"path":"MEMORY.md","lines":["@@ -1 +0,0 @@","-UNDONE_91"]}]}
+  ]
+}

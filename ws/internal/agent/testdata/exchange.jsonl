@@ -1,0 +1,16 @@
+{"id":10,"result":{"turn":{"id":"turn","status":"inProgress","error":null}}}
+{"method":"turn/started","params":{"threadId":"thread","turn":{"id":"turn","status":"inProgress","error":null}}}
+{"method":"item/started","params":{"item":{"type":"agentMessage","id":"msg_1_0","text":"","phase":"commentary"},"threadId":"thread","turnId":"turn"}}
+{"method":"item/agentMessage/delta","params":{"threadId":"thread","turnId":"turn","itemId":"msg_1_0","delta":"DRA"}}
+{"method":"item/agentMessage/delta","params":{"threadId":"thread","turnId":"turn","itemId":"msg_1_0","delta":"FT"}}
+{"method":"item/completed","params":{"item":{"type":"agentMessage","id":"msg_1_0","text":"DRAFT","phase":"commentary"},"threadId":"thread","turnId":"turn","contentTokenCount":null}}
+{"method":"item/tool/requestUserInput","id":0,"params":{"threadId":"thread","turnId":"turn","itemId":"call_1_1","questions":[{"id":"color","header":"Color","question":"Color?","isOther":true,"isSecret":false,"options":[{"label":"blue","description":"blue"},{"label":"red","description":"red"}]}],"isBlocking":false,"autoResolutionMs":null}}
+{"method":"serverRequest/resolved","params":{"threadId":"thread","requestId":0}}
+{"method":"item/started","params":{"item":{"type":"commandExecution","id":"call_2_0","command":"/bin/zsh -lc 'printf hello'","status":"inProgress","aggregatedOutput":null,"exitCode":null},"threadId":"thread","turnId":"turn"}}
+{"method":"item/completed","params":{"item":{"type":"commandExecution","id":"call_2_0","command":"/bin/zsh -lc 'printf hello'","status":"completed","aggregatedOutput":"hello","exitCode":0},"threadId":"thread","turnId":"turn","contentTokenCount":null}}
+{"method":"item/started","params":{"item":{"type":"agentMessage","id":"msg_3_0","text":"","phase":"final_answer"},"threadId":"thread","turnId":"turn"}}
+{"method":"item/agentMessage/delta","params":{"threadId":"thread","turnId":"turn","itemId":"msg_3_0","delta":"MAI"}}
+{"method":"item/agentMessage/delta","params":{"threadId":"thread","turnId":"turn","itemId":"msg_3_0","delta":"N"}}
+{"method":"item/completed","params":{"item":{"type":"agentMessage","id":"msg_3_0","text":"MAIN","phase":"final_answer"},"threadId":"thread","turnId":"turn","contentTokenCount":null}}
+{"method":"turn/completed","params":{"threadId":"thread","turn":{"id":"turn","status":"completed","error":null}}}
+{"id":9,"result":{"exitCode":0,"stdout":"","stderr":""}}

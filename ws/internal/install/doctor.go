@@ -53,7 +53,7 @@ func Doctor(ctx context.Context, p Paths) []Check {
 	}
 	add("release", true, "%s in %s", rel.Version, p.InUse())
 
-	for _, cli := range []struct{ name, args string }{{"ws", "version -json"}, {"herdr-agents", "version"}} {
+	for _, cli := range []struct{ name, args string }{{"ws", "version -json"}, {"herdr-agents", "version"}, {"herdr-bots", "version"}} {
 		bin := filepath.Join(p.InUse(), "bin", cli.name)
 		raw, err := exec.CommandContext(ctx, bin, strings.Fields(cli.args)...).Output()
 		var info struct {
@@ -125,7 +125,6 @@ func Doctor(ctx context.Context, p Paths) []Check {
 		}
 		add("lsp", true, "installed: %s; on demand: %s", listOrNone(have), listOrNone(missing))
 	}
-	// ws starts these agents with model and effort flags and asks them for commit messages.
 	for _, pr := range agent.Probes(ctx) {
 		switch {
 		case !pr.Installed:
@@ -133,9 +132,9 @@ func Doctor(ctx context.Context, p Paths) []Check {
 		case pr.Err != nil:
 			add("agent "+pr.Key, false, "%v", pr.Err)
 		case len(pr.Missing) > 0:
-			add("agent "+pr.Key, false, "its help lacks %s: model, effort and commit messages may fail; update herdr-tools", strings.Join(pr.Missing, ", "))
+			add("agent "+pr.Key, false, "its help lacks %s: calls using these flags may fail", strings.Join(pr.Missing, ", "))
 		default:
-			add("agent "+pr.Key, true, "knows the flags ws passes")
+			add("agent "+pr.Key, true, "knows the flags used by ws and herdr-bots")
 		}
 	}
 	return out

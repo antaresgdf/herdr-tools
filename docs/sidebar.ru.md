@@ -50,8 +50,8 @@
 
 Ставится вместе со всем окружением: см. [README](../README.ru.md#установка).
 
-Layout `layouts/herdr-ws.json` ссылается на этот мод, на `ws-git`, на `herdr-agents` и на клоны
-`sheet-tabs-ws`, `new-menu-ws`: встроенные `sheet-tabs` и `new-menu` layout не использует.
+Layout `layouts/herdr-ws.json` использует этот мод, `code`, `ws-git`, `herdr-agents`, [`herdr-bots`](bots.ru.md)
+и форк `sheet-tabs-ws`, который по **+** открывает форк `new-menu-ws`.
 Установка перезаписывает `~/.config/herdr-app/layouts/herdr-ws.json`: правьте `layouts/herdr-ws.json` в репозитории.
 
 ## Обновление Herdr

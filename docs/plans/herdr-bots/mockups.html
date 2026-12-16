@@ -2,736 +2,696 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>herdr-bots mockups</title>
-<!-- Макеты интерфейса мода herdr-bots. Каждый экран — <section id>; render.sh снимает их в PNG. -->
+<title>Herdr · Bots</title>
 <style>
 :root {
-  --bg: #111113; --side: #151517; --panel: #19191c; --raised: #202024; --hover: #26262b;
-  --border: #29292e; --line: #212125;
-  --text: #e6e6e9; --muted: #8d8d96; --dim: #5f5f68;
-  --blue: #6ea8fe; --green: #7ec699; --yellow: #e5c07b; --orange: #e5a15b; --red: #e06c75;
-  --purple: #b48ead; --cyan: #56b6c2;
+  --bg: #111214; --side: #17181b; --panel: #1c1e22; --raised: #26292e; --selected: #32363d;
+  --line: #2a2c31; --border: #35383f; --input: #41454d;
+  --text: #eceef1; --muted: #b5bac3; --dim: #9299a4; --ink: #10161e;
+  --working: #83b6ff; --blocked: #ff987c; --done: #81ce9f; --idle: var(--dim); --ansi3: #f0cb77;
   --mono: "SF Mono", Menlo, monospace;
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
-html, body { background: #0b0b0c; }
-body { font: 13px/1.4 -apple-system, "SF Pro Text", "Helvetica Neue", sans-serif; color: var(--text); -webkit-font-smoothing: antialiased; }
-section { display: none; position: relative; overflow: hidden; }
-section.on { display: block; }
-.row { display: flex; align-items: center; gap: 8px; }
-.col { display: flex; flex-direction: column; }
+body { background: #0d0e10; color: var(--text); font: 13px/1.45 -apple-system, "Helvetica Neue", sans-serif; -webkit-font-smoothing: antialiased; }
+section { display: none; }
+section.on { display: flex; }
+.row, header, footer, .actions, .field, .tabs, .tabs span, .panel-head, .choice, button { display: flex; align-items: center; gap: 8px; }
+.col, .stack, .panel, .dialog, .side, .terminal, figure { display: flex; flex-direction: column; }
+.stack { gap: 8px; }
 .grow { flex: 1; min-width: 0; }
-.muted { color: var(--muted); } .dim { color: var(--dim); }
-.small { font-size: 11.5px; } .tiny { font-size: 10.5px; }
-.mono { font-family: var(--mono); font-size: 12px; }
-.ell { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-b, .b { font-weight: 600; }
+.end { margin-left: auto; }
+.wrap, .actions { flex-wrap: wrap; gap: 6px; }
+.muted, small { color: var(--muted); }
+.dim, time, .sub, .label { color: var(--dim); }
+small, .sub, .label, time { font-size: 11.5px; }
+time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+code, .path { font: 11.5px/1.5 var(--mono); }
+b, h1, h2 { font-weight: 600; }
+h1 { font-size: 14px; }
+h2 { font-size: 12px; }
+hr { border: 0; border-top: 1px solid var(--border); }
+svg { display: block; flex: none; width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+i { font-style: normal; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.link, .working { color: var(--working); }
+.blocked { color: var(--blocked); }
+.done { color: var(--done); }
+.idle { color: var(--idle); }
+.yellow { color: var(--ansi3); }
+.dot, .spin { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
+.dot.idle { border: 1.5px solid currentColor; background: none; }
+.spin { width: 12px; height: 12px; border: 1.7px solid var(--working); border-right-color: transparent; background: none; }
+.badge, .pill, .avatar, .index { display: inline-flex; align-items: center; justify-content: center; flex: none; font-weight: 600; }
+.pill, .badge { height: 19px; padding: 0 7px; border-radius: 5px; font-size: 11px; white-space: nowrap; background: color-mix(in srgb, currentColor 12%, transparent); }
+.badge { height: 16px; min-width: 16px; border-radius: 8px; font-size: 10.5px; padding: 0 5px; }
+.avatar { width: 24px; height: 24px; font-size: 12px; border-radius: 7px; color: var(--ink); background: var(--working); }
+.avatar.gray { background: #bac3cc; }
+.avatar.green { background: var(--done); }
+.avatar.tiny { width: 17px; height: 17px; border-radius: 5px; font-size: 10px; }
+button { flex: none; justify-content: center; height: 26px; padding: 0 10px; border: 1px solid var(--input); border-radius: 6px; background: var(--raised); color: var(--text); font: 12px -apple-system, sans-serif; white-space: nowrap; }
+button.primary { background: var(--working); border-color: var(--working); color: var(--ink); font-weight: 600; }
+button.danger { color: var(--blocked); }
+button.plain { background: transparent; border-color: transparent; color: var(--muted); }
+button.icon { color: var(--muted); width: 26px; height: 26px; border: 0; background: none; padding: 0; }
+button .rec { font-size: 10.5px; font-weight: 500; }
+.field { min-height: 30px; padding: 4px 8px; border: 1px solid var(--input); border-radius: 7px; background: var(--bg); font-size: 12px; }
+.field.path { font-size: 11.5px; }
+.switch { width: 30px; height: 18px; border-radius: 10px; background: var(--input); justify-content: start; padding: 2px; }
+.switch::after { content: ""; width: 14px; height: 14px; border-radius: 50%; background: var(--bg); }
+.switch.on { background: var(--working); justify-content: end; }
+.tabs { gap: 2px; }
+.tabs span { height: 24px; padding: 0 9px; color: var(--muted); border-radius: 6px; font-size: 12px; gap: 6px; }
+.tabs .picked, .picked-tab { background: var(--selected); color: var(--text); }
+.meter { height: 5px; border-radius: 3px; background: var(--selected); }
+.meter i { background: var(--working); display: block; height: 100%; border-radius: inherit; }
 
-/* window */
-.win { position: absolute; inset: 0; display: flex; background: var(--bg); }
-.side { width: 268px; background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; flex: none; }
-.search { margin: 10px; height: 26px; border-radius: 6px; background: var(--raised); display: flex; align-items: center; padding: 0 9px; color: var(--muted); font-size: 12px; gap: 7px; }
-.search .k { margin-left: auto; color: var(--dim); font-size: 11px; }
-.hdr { display: flex; align-items: center; height: 26px; padding: 0 12px 0 16px; color: var(--muted); font-size: 12px; gap: 6px; }
-.hdr .ic { margin-left: 8px; color: var(--muted); font-size: 13px; }
-.hdr .ic:first-of-type { margin-left: auto; }
-.badge { min-width: 16px; height: 16px; border-radius: 8px; padding: 0 5px; font-size: 10.5px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; background: var(--raised); color: var(--text); }
-.badge.or { background: var(--orange); color: #1a1209; }
-.badge.bl { background: var(--blue); color: #0b1424; }
-.sp { margin: 1px 8px; height: 26px; border-radius: 6px; display: flex; align-items: center; padding: 0 8px; gap: 8px; font-size: 13px; }
-.sp.sel { background: var(--raised); }
-.sp.sub { padding-left: 26px; height: 24px; font-size: 12.5px; color: #cfcfd4; }
-.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--dim); flex: none; }
-.dot.g { background: var(--green); } .dot.b { background: var(--blue); } .dot.y { background: var(--yellow); }
-.dot.o { background: var(--orange); } .dot.r { background: var(--red); } .dot.p { background: var(--purple); }
-.dot.ring { background: transparent; border: 1.5px solid var(--yellow); }
-.sep { border-top: 1px solid var(--line); margin: 8px 0; }
+/* Окно и терминал */
+.scene { width: 1440px; height: 900px; background: var(--bg); }
+#first-run { height: 760px; }
+.side { width: 268px; background: var(--side); border-right: 1px solid var(--line); }
+.search { margin: 10px; height: 26px; border-radius: 6px; background: var(--raised); padding: 0 9px; color: var(--muted); font-size: 12px; }
+.side-title, .side-line { height: 28px; padding: 0 8px; margin: 0 8px; border-radius: 6px; }
+.side-title { color: var(--muted); font-size: 12px; }
+.side-line { font-size: 12.5px; margin-bottom: 2px; }
+.side-line.active { background: var(--selected); }
+.side-line.task { padding-left: 27px; }
+.agents { border-top: 1px solid var(--border); padding-top: 7px; }
+.agents .pill { height: 18px; font-size: 10.5px; padding: 0 6px; background: color-mix(in srgb, currentColor 15%, transparent); }
+.usage { height: 60px; padding: 8px 16px; border-top: 1px solid var(--border); }
+.usage .row { display: grid; grid-template-columns: 14px 18px 1fr 32px 55px; font-size: 11px; height: 22px; }
+.usage .meter { height: 4px; }
+.side footer { height: 32px; padding: 0 16px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--border); }
+.tabbar { height: 46px; flex: none; padding: 0 10px; border-bottom: 1px solid var(--line); background: var(--side); gap: 3px; }
+.tab, .panel-buttons > div { height: 28px; padding: 0 10px; display: flex; gap: 7px; align-items: center; color: var(--muted); font-size: 12.5px; border-radius: 7px; }
+.tab.active, .panel-buttons .active { color: var(--text); background: var(--selected); }
+.divider { height: 20px; border-left: 1px solid var(--input); margin: 0 7px; }
+.panel-buttons { gap: 2px; }
+.terminal { padding: 22px 24px 18px; gap: 21px; font: 12.5px/1.65 var(--mono); color: #d6d9df; }
+.terminal b { color: var(--text); }
+.terminal .banner { align-self: start; padding: 11px 16px; border: 1px solid var(--border); border-radius: 8px; min-width: 440px; }
+.terminal .user { background: var(--raised); color: var(--text); padding: 8px 11px; border-radius: 5px; }
+.terminal p, .terminal .output { margin-left: 16px; }
+.terminal .output { color: var(--dim); font-size: 12px; }
+.terminal .reply { padding-left: 16px; position: relative; }
+.reply::before { content: "•"; position: absolute; left: 0; color: var(--text); }
+.terminal .input { margin-top: auto; }
+.terminal .input .user { padding-block: 11px; }
+.cursor { width: 7px; height: 14px; background: var(--text); vertical-align: middle; }
+.terminal .status { padding: 7px 11px 0; font-size: 11.5px; color: var(--dim); }
 
-/* bots block */
-.bot { margin: 1px 8px; border-radius: 6px; padding: 5px 8px; display: flex; gap: 9px; }
-.bot.hov { background: var(--hover); }
-.av { width: 22px; height: 22px; border-radius: 6px; flex: none; display: flex; align-items: center; justify-content: center; font-size: 11.5px; font-weight: 700; color: #111; }
-.av.a1 { background: #e5a15b; } .av.a2 { background: #7ec699; } .av.a3 { background: #8fb8f5; } .av.a4 { background: #c9a3e6; }
-.av.big { width: 36px; height: 36px; border-radius: 9px; font-size: 17px; }
-.bot .name { font-size: 13px; }
-.bot .st { font-size: 11.5px; }
-.bot .sub { font-size: 11.5px; color: var(--muted); }
-.worker { margin: 0 8px 1px 39px; height: 22px; display: flex; align-items: center; gap: 7px; font-size: 11.5px; color: #c8c8ce; padding: 0 6px; border-radius: 5px; }
-.spin { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--blue); border-right-color: transparent; flex: none; }
-.hint { margin: 2px 8px 4px 39px; font-size: 11.5px; padding: 5px 8px; border-radius: 6px; background: rgba(229,192,123,.08); color: var(--yellow); }
-.hint.r { background: rgba(224,108,117,.08); color: var(--red); }
-.lim { padding: 6px 12px 4px 16px; font-size: 11.5px; }
-.lim .l { display: grid; grid-template-columns: 16px 26px 1fr 36px 56px; align-items: center; height: 22px; gap: 4px; color: var(--muted); }
-.bar { height: 3px; border-radius: 2px; background: var(--raised); position: relative; }
-.bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; background: var(--blue); }
-.foot { height: 32px; border-top: 1px solid var(--line); display: flex; align-items: center; padding: 0 14px; color: var(--muted); font-size: 12px; gap: 6px; }
+/* Панель */
+.panel { width: 368px; flex: none; background: var(--side); border-left: 1px solid var(--border); }
+.panel-head { height: 42px; padding: 0 10px; border-bottom: 1px solid var(--border); flex: none; gap: 3px; }
+.panel-head .tabs span:first-child, .inbox .tabs span:last-child { color: var(--text); background: var(--selected); }
+.inbox .tabs span:first-child { background: none; color: var(--muted); }
+.empty .panel-head .badge, #first-run .panel-buttons .badge { display: none; }
+.panel-body { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.panel-body > * { flex: none; }
+.panel .field { min-height: 26px; }
+.panel .card, .notice { border: 1px solid var(--border); background: var(--panel); border-radius: 9px; padding: 11px; }
+.panel .card.stack { gap: 7px; }
+.panel .attention { border-color: color-mix(in srgb, var(--blocked) 35%, var(--line)); background: color-mix(in srgb, var(--blocked) 4%, var(--panel)); }
+.panel .attention .row { font-size: 12px; }
+.panel .cluster { display: flex; flex-direction: column; gap: 7px; }
+.cluster > h2 { display: flex; align-items: center; gap: 6px; }
+.task-line { font-size: 12.5px; }
+.task-line .id { color: var(--dim); font-size: 11.5px; }
+.panel .worker { margin-left: 31px; }
+.jump { display: flex; align-items: center; gap: 9px; font-size: 12.5px; padding: 9px 2px; border-top: 1px solid var(--line); }
+.jump > i { color: var(--muted); }
+.jump .end { color: var(--dim); font-size: 11.5px; }
+.bot-title { font-size: 12.5px; }
+.bot-title .pill { margin-left: auto; }
+.bot-title .icon { width: 17px; height: 20px; }
+.bot-title + .sub { margin-left: 32px; }
+.unread { width: 6px; height: 6px; color: var(--working); }
+.panel .card p { font-size: 12.5px; line-height: 1.45; }
+.panel .card .row > b { font-size: 12px; }
+.detail h2 { margin: 4px 0; color: var(--muted); }
+.detail p { font-size: 12.5px; }
+.activity { display: grid; grid-template-columns: auto auto 1fr; gap: 9px 7px; align-items: baseline; font-size: 12px; }
+.journal { display: flex; flex-direction: column; gap: 15px; }
+.turn { border-left: 2px solid var(--input); padding-left: 12px; }
+.turn.answer { border-color: var(--working); }
+.turn p { margin-top: 7px; line-height: 1.55; font-size: 12.5px; }
+.turn .file { margin-top: 12px; }
+.file { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--working); }
 
-.main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-.tabbar { height: 44px; display: flex; align-items: center; padding: 0 12px; gap: 4px; border-bottom: 1px solid var(--line); flex: none; }
-.tab { height: 30px; border-radius: 7px; padding: 0 12px; display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12.5px; }
-.tab.sel { background: var(--raised); color: var(--text); }
-.tab .x { color: var(--dim); font-size: 11px; margin-left: 4px; }
+/* Подписи и состояния */
+.gallery.on { display: grid; grid-template-columns: repeat(4, 368px); gap: 24px; padding: 24px; background: var(--bg); }
+#panel-views { height: 880px; }
+#panel-states { height: 758px; grid-template-columns: repeat(3, 368px) 280px; grid-template-rows: 256px 1fr; }
+figure { gap: 10px; }
+figcaption { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+figcaption b { color: var(--text); }
+.index { width: 19px; height: 19px; font-size: 11px; border-radius: 50%; color: var(--working); background: #263648; }
+figure .panel, .box { flex: 1; border: 1px solid var(--border); border-radius: 10px; }
+.narrow { grid-area: 1 / 4 / 3 / 5; }
+.narrow .panel { width: 280px; }
+.narrow .panel-body { gap: 8px; }
+.box { background: var(--side); padding: 14px; }
+.empty-state { padding: 24px 20px; color: var(--muted); align-items: start; gap: 14px; }
+.button-set { justify-content: space-evenly; align-items: center; }
+.menu { padding: 5px; width: 195px; align-self: end; background: var(--raised); border-radius: 8px; border: 1px solid var(--input); box-shadow: 0 12px 22px #0005; }
+.menu div { padding: 5px 9px; font-size: 12.5px; border-radius: 5px; }
+.menu hr { margin: 4px; }
+.notice { background: var(--raised); padding: 12px 14px; font-size: 12px; }
+.notice p { margin-top: 6px; color: var(--muted); }
+.settings { background: var(--panel); padding: 0; }
+.settings .stack { padding: 14px 16px; gap: 12px; }
 
-/* controls */
-.btn { height: 26px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--raised); color: var(--text); font-size: 12px; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.btn.pri { background: var(--blue); border-color: var(--blue); color: #0b1424; font-weight: 600; }
-.btn.ghost { background: transparent; border-color: transparent; color: var(--muted); }
-.btn.dan { color: var(--red); }
-.btn.sm { height: 22px; padding: 0 8px; font-size: 11.5px; }
-.btn .rec { font-size: 10px; opacity: .75; font-weight: 500; }
-.chip { height: 19px; padding: 0 7px; border-radius: 10px; font-size: 11px; display: inline-flex; align-items: center; gap: 5px; background: var(--raised); color: var(--muted); white-space: nowrap; }
-.chip.g { color: var(--green); background: rgba(126,198,153,.1); }
-.chip.b { color: var(--blue); background: rgba(110,168,254,.1); }
-.chip.y { color: var(--yellow); background: rgba(229,192,123,.1); }
-.chip.o { color: var(--orange); background: rgba(229,161,91,.12); }
-.chip.r { color: var(--red); background: rgba(224,108,117,.1); }
-.chip.p { color: var(--purple); background: rgba(180,142,173,.12); }
-.lnk { color: var(--blue); }
-.sw { width: 26px; height: 15px; border-radius: 8px; background: var(--border); position: relative; flex: none; }
-.sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 11px; height: 11px; border-radius: 50%; background: #9a9aa2; }
-.sw.on { background: var(--blue); } .sw.on::after { left: 13px; background: #fff; }
-.cb { width: 14px; height: 14px; border-radius: 4px; border: 1px solid var(--dim); flex: none; display: inline-flex; align-items: center; justify-content: center; font-size: 10px; }
-.cb.on { background: var(--blue); border-color: var(--blue); color: #0b1424; font-weight: 800; }
-.field { height: 28px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); padding: 0 9px; display: flex; align-items: center; font-size: 12.5px; gap: 6px; }
-.field.ta { height: auto; min-height: 56px; align-items: flex-start; padding: 7px 9px; line-height: 1.45; }
-.field .caret { margin-left: auto; color: var(--dim); font-size: 10px; }
-.field.ph { color: var(--dim); }
-.lbl { font-size: 11.5px; color: var(--muted); margin-bottom: 5px; }
-.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; height: 26px; }
-.seg span { padding: 0 11px; display: flex; align-items: center; font-size: 12px; color: var(--muted); border-right: 1px solid var(--border); }
-.seg span:last-child { border-right: 0; }
-.seg span.on { background: var(--raised); color: var(--text); }
-.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); padding: 0 18px; }
-.tabs span { padding: 9px 10px 8px; font-size: 12.5px; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
-.tabs span.on { color: var(--text); border-bottom-color: var(--blue); }
-.err { font-size: 11.5px; color: var(--red); }
-
-/* content */
-.h1 { font-size: 18px; font-weight: 600; }
-.h2 { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; display: flex; align-items: center; gap: 8px; margin: 18px 0 8px; }
-.h2 .n { color: var(--dim); font-weight: 500; }
-.card { border: 1px solid var(--border); border-radius: 9px; background: var(--panel); padding: 12px 14px; }
-.card.ask { border-color: rgba(229,161,91,.45); background: linear-gradient(rgba(229,161,91,.05), rgba(229,161,91,.02)); }
-.it { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
-.it:last-child { border-bottom: 0; }
-.it .n { color: var(--dim); font-size: 12px; width: 30px; flex: none; }
-.list { border: 1px solid var(--border); border-radius: 9px; background: var(--panel); }
-.kv { display: grid; grid-template-columns: 120px 1fr; gap: 8px 12px; font-size: 12.5px; }
-.kv .k { color: var(--muted); }
-.caption { position: absolute; font-size: 12px; color: var(--muted); }
-.cap { font-size: 12px; color: var(--muted); margin-bottom: 8px; display: flex; gap: 8px; align-items: baseline; }
-.cap b { color: var(--text); font-weight: 600; }
-.num { display: inline-flex; width: 18px; height: 18px; border-radius: 50%; background: var(--blue); color: #0b1424; font-size: 11px; font-weight: 700; align-items: center; justify-content: center; flex: none; }
-.term { font-family: var(--mono); font-size: 12px; line-height: 1.55; color: #d4d4d8; }
-
-/* dialog */
-.dim-bg { position: absolute; inset: 0; background: #0b0b0c; }
-.dlg { position: absolute; width: 720px; height: 600px; border-radius: 12px; background: var(--panel); border: 1px solid var(--border); box-shadow: 0 20px 60px rgba(0,0,0,.6); display: flex; flex-direction: column; overflow: hidden; }
-.dlg .top { display: flex; align-items: center; gap: 10px; padding: 14px 18px 10px; }
-.dlg .body { flex: 1; padding: 16px 18px; overflow: hidden; }
-.dlg .bottom { border-top: 1px solid var(--border); padding: 10px 18px; display: flex; gap: 8px; align-items: center; }
-.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 14px; }
-.grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
-.tpl { border: 1px solid var(--border); border-radius: 9px; padding: 10px 12px; background: var(--bg); }
-.tpl.sel { border-color: var(--blue); background: rgba(110,168,254,.06); }
-.tpl .t { font-weight: 600; font-size: 12.5px; margin-bottom: 3px; }
-.tpl .d { font-size: 11.5px; color: var(--muted); line-height: 1.4; }
-.tpl .w { font-size: 11px; color: var(--dim); margin-top: 6px; }
-.menu { position: absolute; width: 200px; background: var(--raised); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.5); padding: 4px; font-size: 12.5px; }
-.menu div { height: 26px; display: flex; align-items: center; padding: 0 8px; border-radius: 5px; gap: 8px; }
-.menu div.h { background: var(--blue); color: #0b1424; }
-.menu .k { margin-left: auto; color: var(--dim); font-size: 11px; }
-.menu hr { border: 0; border-top: 1px solid var(--border); margin: 4px 2px; }
-.toast { position: absolute; width: 340px; background: var(--raised); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; box-shadow: 0 12px 40px rgba(0,0,0,.55); }
-.cell { position: absolute; }
-.mini { width: 268px; background: var(--side); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; padding-bottom: 8px; position: relative; }
-.pnl { width: 420px; background: var(--side); border-left: 1px solid var(--line); display: flex; flex-direction: column; flex: none; position: relative; }
-.pnl.alone { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-.ptabs { height: 40px; display: flex; align-items: center; gap: 2px; padding: 0 10px; border-bottom: 1px solid var(--line); flex: none; }
-.ptabs .pt { height: 26px; padding: 0 10px; border-radius: 6px; display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); }
-.ptabs .pt.on { background: var(--raised); color: var(--text); }
-.ptabs .ic { color: var(--muted); font-size: 13px; margin-left: 10px; }
-.ptabs .ic:first-of-type { margin-left: auto; }
-.pbody { padding: 12px 14px; flex: 1; overflow: hidden; }
-.pbody .h2:first-child { margin-top: 2px; }
-.crumb { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
-.topbtn { height: 28px; padding: 0 10px; border-radius: 7px; display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); }
-.topbtn.on { background: var(--raised); color: var(--text); }
-.code { flex: 1; padding: 14px 18px; font-family: var(--mono); font-size: 12px; line-height: 1.75; color: #cfd0d4; overflow: hidden; white-space: pre; }
-.code .ln { color: var(--dim); display: inline-block; width: 28px; }
-.code .kw { color: #c678dd; } .code .fn { color: #61afef; } .code .st { color: #98c379; } .code .cm { color: #5c6370; }
-.cwin { position: absolute; border-radius: 10px; background: var(--bg); border: 1px solid var(--border); box-shadow: 0 24px 70px rgba(0,0,0,.7); overflow: hidden; display: flex; flex-direction: column; }
-.cwin .bar { height: 34px; background: var(--raised); display: flex; align-items: center; gap: 8px; padding: 0 10px; border-bottom: 1px solid var(--border); flex: none; font-size: 12.5px; }
-.cwin .tb { padding: 12px 16px; flex: 1; overflow: hidden; }
-.bcard { border: 1px solid var(--border); border-radius: 9px; background: var(--panel); margin-bottom: 8px; }
-.bcard .top { display: flex; gap: 10px; padding: 10px 12px; }
-.bcard .w { border-top: 1px solid var(--line); padding: 6px 12px 6px 44px; display: flex; align-items: center; gap: 7px; font-size: 11.5px; color: #c8c8ce; }
-.btabs { display: flex; align-items: center; gap: 3px; margin-left: 10px; padding: 3px; border-radius: 9px; background: rgba(110,168,254,.07); border: 1px solid rgba(110,168,254,.18); }
-.btabs .tab { height: 26px; }
-.vsep { width: 1px; height: 20px; background: var(--border); margin: 0 4px 0 8px; }
+/* Диалоги */
+.dialogs { padding: 40px; gap: 40px; }
+.dialog { width: 720px; height: 600px; background: var(--panel); border-radius: 12px; border: 1px solid var(--border); box-shadow: 0 16px 32px #0005; }
+header { height: 48px; flex: none; padding: 0 16px; gap: 12px; border-bottom: 1px solid var(--border); }
+header .icon { margin-left: auto; }
+.dialog-body { padding: 15px 16px; flex: 1; display: flex; flex-direction: column; gap: 14px; }
+.dialog-body > * { flex: none; }
+.dialog-body h2, .settings h2 { font-size: 11.5px; font-weight: 500; color: var(--dim); }
+.group { border: 1px solid var(--border); border-radius: 8px; }
+.group > * { padding: 10px 12px; }
+.group > * + * { border-top: 1px solid var(--border); }
+.label { display: block; margin-bottom: 4px; }
+.names { display: grid; grid-template-columns: 1fr 2fr; gap: 14px; }
+.profile { gap: 6px; }
+.profile .row > .label { width: 52px; flex: none; margin: 0; }
+.choices { display: flex; flex-wrap: wrap; gap: 4px; }
+.choice { padding: 0 8px; height: 24px; border-radius: 6px; font-size: 11.5px; color: var(--muted); background: var(--bg); border: 1px solid var(--input); }
+.choice.picked { background: var(--selected); color: var(--text); border-color: var(--working); }
+.models { margin-left: 60px; }
+.group > .rule { padding-block: 6px; display: flex; align-items: center; gap: 10px; }
+.rule small { display: block; margin-top: 3px; }
+.group > .expanded, .group > .history { padding-block: 7px; }
+.expanded { background: #202328; gap: 7px; }
+.runs { display: grid; grid-template-columns: 79px 83px 1fr auto; align-items: center; gap: 4px 8px; font-size: 12px; }
+.history { display: grid; grid-template-columns: 86px 62px 1fr auto; align-items: center; gap: 8px; font-size: 12px; }
+.runs .pill { justify-self: start; }
+.check { display: grid; grid-template-columns: 22px 1fr auto; gap: 9px; align-items: start; }
+.check .dot { margin: 6px; }
+.check small { display: block; margin-top: 3px; }
+#dialog-channels .dialog { height: 363px; }
+#dialog-channels .dialog-body { gap: 18px; padding-block: 20px; }
+#new-bot .dialog { height: 640px; }
+#new-bot .dialog-body { gap: 12px; }
+#new-bot .names { grid-template-columns: 1fr 1fr; }
+.dialog footer { border-top: 1px solid var(--border); padding: 12px 16px; }
+.templates { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.template { min-height: 153px; background: var(--bg); padding: 14px; border: 1px solid var(--border); border-radius: 9px; }
+.template.selected { border-color: var(--working); background: #202c3a; }
+.template p { font-size: 12.5px; color: var(--muted); }
+.template small { margin-top: auto; }
+.trust { padding: 10px 12px; border-radius: 8px; background: var(--raised); font-size: 12px; color: var(--muted); }
 </style>
 </head>
 <body>
-<!-- ============ 1. Окно: панель Bots справа и окно Home Chat ============ -->
-<section id="window" style="width:1440px;height:900px">
-<div class="win">
-  <div class="side">
-    <div class="search">⌕ <span>Search or run</span><span class="k">⇧⌘P</span></div>
-    <div class="hdr">Spaces <span class="ic">+</span></div>
-    <div class="sp sel"><span class="dot g"></span>acme-api</div>
-    <div class="sp sub"><span class="dot o"></span>fix-safari</div>
-    <div style="flex:1"></div>
-    <div class="sep"></div>
-    <div class="hdr">Agents <span class="ic">⚙</span><span class="ic">≋</span></div>
-    <div class="sp" style="font-size:12.5px"><span class="dot o"></span>claude <span class="muted ell">fix-safari</span><span class="chip o" style="margin-left:auto">blocked</span></div>
-    <div class="sp" style="font-size:12.5px;margin-bottom:6px"><span class="dot g"></span>codex <span class="muted ell">acme-api</span><span class="chip g" style="margin-left:auto">done</span></div>
-    <div class="dim tiny" style="padding:0 16px 8px">Bots are not listed here: their status is in the Bots panel.</div>
-    <div class="lim">
-      <div class="l"><span style="color:var(--orange)">✳</span><span>5h</span><span class="bar"><i style="width:34%"></i></span><span style="color:var(--text)">34%</span><span>13:10</span></div>
-      <div class="l"><span></span><span>7d</span><span class="bar"><i style="width:41%"></i></span><span style="color:var(--text)">41%</span><span>Sun 07:00</span></div>
+<svg aria-hidden="true" style="position:absolute;width:0;height:0">
+  <defs>
+    <path id="close" d="m6 6 12 12M6 18 18 6"/>
+    <path id="add" d="M4 12h16M12 4v16"/>
+    <path id="left" d="M20 12H4m7-7-7 7 7 7"/>
+    <path id="right" d="m9 6 6 6-6 6"/>
+    <path id="down" d="m6 9 6 6 6-6"/>
+    <path id="mark" d="m4 13 5 5L20 6"/>
+    <path id="gear" d="M10 2h4l.8 2.6 2 .9 2.4-1.1 2.2 3.5-1.9 2v4.2l1.9 2-2.2 3.5-2.4-1.1-2 .9L14 22h-4l-.8-2.6-2-.9-2.4 1.1L2.6 16l1.9-2V10L2.6 8l2.2-3.6 2.4 1.1 2-.9zM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0Z"/>
+    <path id="magnify" d="M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-2 5 6 6"/>
+    <path id="folder" d="M3 5h7l2 3h9v11H3z"/>
+    <path id="branch" d="M6 3v12m0 0c0-5 12 0 12-7M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM21 5a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/>
+    <path id="bot" d="M4 8h16v12H4zM12 3v5M9 13v2m6-2v2M1 12v4m22-4v4"/>
+    <path id="shell" d="m4 6 6 6-6 6m9 0h7"/>
+    <path id="clock" d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 7v5l3 2"/>
+    <path id="chat" d="M3 4h18v13H9l-6 4z"/>
+    <path id="book" d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14"/>
+    <path id="file" d="M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h6"/>
+    <path id="monitor" d="M2 4h20v13H2zm10 13v4m-4 0h8"/>
+  </defs>
+</svg>
+
+<template id="panel-head">
+  <div class="tabs"><span>Bots</span><span>Inbox <b class="badge working">3</b></span></div>
+  <button class="icon end" aria-label="Bots settings"><i data-icon="gear"></i></button><button class="icon" aria-label="New bot…"><i data-icon="add"></i></button>
+</template>
+<template id="bot-head">
+  <div class="row"><i class="avatar">П</i><h1>Петрович</h1></div>
+  <div class="tabs"><span>Overview</span><span>Automations</span><span>Memory</span><span>Channels</span></div>
+  <button class="icon" aria-label="Close"><i data-icon="close"></i></button>
+</template>
+<template id="ask">
+  <div class="row"><span class="dim">#41</span><b>Починить оплату в Safari</b></div>
+  <div>Выкатывать за флагом или всем?</div>
+  <div class="actions"><button class="primary">За флагом <span class="rec">rec.</span></button><button>Всем сразу</button></div>
+  <div class="field dim">Your answer…</div>
+</template>
+<template id="blocked-run">
+  <div class="row"><i class="dot blocked"></i><b>Проверка агента</b><time class="end">11:54</time></div>
+  <div class="row"><span class="blocked">Run 18 waits for input</span><button class="end">Open terminal</button></div>
+</template>
+<template id="petrovich">
+  <div class="row bot-title"><i class="avatar">П</i><b>Петрович</b><span class="pill blocked">Needs you</span><b class="badge blocked">2</b><button class="icon">⋯</button></div>
+  <div class="sub">1 question · 1 run waits for input</div>
+</template>
+<template id="item">
+  <div class="row"><i data-icon="left"></i><i class="avatar tiny">П</i>Петрович <span class="dim">/</span> #41<span class="pill blocked end">Needs you</span></div>
+  <h1>Починить оплату в Safari</h1>
+  <p class="muted">В Safari 17 после нажатия «Оплатить» не появляется окно оплаты.</p>
+  <div><h2>Done means</h2><p>В Safari 17 оплата проходит. Тесты зелёные, PR слит.</p></div>
+  <div><h2>Links</h2><div class="row wrap link"><span>PR #1288</span><span>acme-api / fix-safari</span></div></div>
+  <div class="card attention stack" data-copy="ask"></div>
+  <div class="stack"><h2>Activity</h2>
+    <div class="activity">
+      <time>10:24</time><b>Bot</b><span>Created item</span>
+      <time>10:25</time><b>Bot</b><span>Started worker</span>
+      <time>11:42</time><b>Worker</b><span>Добавил await, тесты проходят. <span class="link">report.md</span></span>
+      <time>11:48</time><b>Bot</b><span class="blocked">Needs you</span>
     </div>
-    <div class="foot">▭ This computer ⌄ <span style="margin-left:auto">⚙</span></div>
   </div>
+  <div class="field dim">Add a comment…</div>
+  <div class="actions"><button><i data-icon="chat"></i>Comment</button><button>Mark done</button><button class="danger">Drop item…</button></div>
+</template>
+<template id="navigation">
+  <div><i data-icon="folder"></i>Files</div><div><i data-icon="branch"></i>Repos</div>
+  <div class="active"><i data-icon="bot"></i>Bots<b class="badge blocked">2</b></div>
+</template>
+<template id="side">
+  <div class="row search"><i data-icon="magnify"></i>Search or run<span class="end dim">⇧⌘P</span></div>
+  <div class="row side-title">Spaces<i class="end" data-icon="add"></i></div>
+  <div class="row side-line active"><i data-icon="folder"></i>acme-api</div>
+  <div class="row side-line task"><i data-icon="branch"></i>import-tests</div>
+  <div class="row side-line task"><i data-icon="branch"></i>update-deps</div>
+  <div class="row side-line"><i data-icon="folder"></i>acme-web</div>
+  <div class="grow"></div>
+  <div class="agents">
+    <div class="row side-title">Agents<i class="end" data-icon="gear"></i></div>
+    <div class="row side-line">Claude Code <span class="dim">acme-web</span><span class="pill blocked end">Needs you</span></div>
+    <div class="row side-line">Codex <span class="dim">update-deps</span><i class="spin end"></i></div>
+    <div class="row side-line">Codex <span class="dim">acme-api</span><i class="dot done end"></i></div>
+    <div class="row side-line">Claude Code <span class="dim">import-tests</span><i class="dot idle end"></i></div>
+  </div>
+  <div class="usage">
+    <div class="row"><span>✳</span>5h<div class="meter"><i style="width:34%"></i></div>34%<span class="dim">13:10</span></div>
+    <div class="row"><span></span>7d<div class="meter"><i style="width:41%"></i></div>41%<span class="dim">Sun 07:00</span></div>
+  </div>
+  <footer><i data-icon="monitor"></i>This computer<i data-icon="down"></i><i class="end" data-icon="gear"></i></footer>
+</template>
+<template id="tabs">
+  <div class="tab"><i data-icon="shell"></i>shell</div><div class="tab">server.go</div><button class="icon" aria-label="New tab"><i data-icon="add"></i></button>
+  <div class="divider"></div>
+  <div class="tab active"><i class="avatar tiny">П</i>Петрович<i data-icon="close" class="muted"></i></div>
+</template>
+<template id="terminal-head">
+  <div><b>Codex</b> <span class="dim">· default model · medium</span></div>
+  <div class="muted">~/.local/share/herdr-bots/bots/petrovich</div>
+</template>
+<template id="profile">
+  <div class="row"><span class="label">Agent</span><div class="choices"><span class="choice picked">Codex</span><span class="choice">Claude Code</span></div></div>
+  <div class="row"><span class="label">Model</span><div class="field grow dim">The agent's default model</div></div>
+  <div class="row"><span class="label">Effort</span><div class="choices">
+    <span class="choice">default</span><span class="choice">minimal</span><span class="choice">low</span><span class="choice picked">medium</span><span class="choice">high</span><span class="choice">xhigh</span>
+  </div></div>
+</template>
+<template id="reviewer">
+  <div class="row"><span class="label">Reviewer</span><div class="choices"><span class="choice">Codex</span><span class="choice picked">Claude Code</span></div></div>
+  <div class="row"><span class="label">Model</span><div class="field grow">sonnet</div></div>
+  <div class="choices models"><span class="choice">fable</span><span class="choice">opus</span><span class="choice picked">sonnet</span><span class="choice">haiku</span></div>
+  <div class="row"><span class="label">Effort</span><div class="choices">
+    <span class="choice">default</span><span class="choice">low</span><span class="choice">medium</span><span class="choice picked">high</span><span class="choice">xhigh</span><span class="choice">max</span>
+  </div></div>
+</template>
 
-  <div class="main">
-    <div class="tabbar">
-      <div class="tab">›_ shell</div>
-      <div class="tab">server.go</div>
-      <div class="tab" style="color:var(--dim)">+</div>
-      <div class="vsep"></div>
-      <div class="btabs">
-        <div class="tab sel"><span class="av a1" style="width:16px;height:16px;font-size:9px;border-radius:4px">П</span>Петрович<span class="x">✕</span></div>
-        <div class="tab"><span class="spin"></span>#43 worker</div>
-        <div class="tab"><span class="av a2" style="width:16px;height:16px;font-size:9px;border-radius:4px">Р</span>Ревьюер · r9</div>
-      </div>
-      <div style="flex:1"></div>
-      <div class="topbtn">▤ Files</div>
-      <div class="topbtn">◫ Repos</div>
-      <div class="topbtn on">◉ Bots <span class="badge or">1</span></div>
+<!-- I.1 -->
+<section id="window" class="scene">
+  <aside class="side" data-copy="side"></aside>
+  <main class="col grow">
+    <div class="row tabbar">
+      <div class="row" data-copy="tabs"></div>
+      <div class="tab"><i class="spin"></i>#43 worker</div><div class="tab"><i class="dot blocked"></i>Петрович · Run 18</div>
+      <div class="row panel-buttons end" data-copy="navigation"></div>
     </div>
-    <div style="flex:1;display:flex;min-height:0;position:relative">
-      <div class="tb term" style="flex:1;padding:16px 20px;overflow:hidden">
-        <div class="dim">bot area, outside every space · codex · Home Chat since Dec 9</div>
-        <br>
-        <div style="color:var(--muted)">&gt; посмотри, почему в Safari не проходит оплата</div>
-        <br>
-        <div>⏺ Завёл item #41 «Починить оформление заказа в Safari».</div>
-        <div>⏺ Bash(ws up fix-safari &amp;&amp; herdr-bots work start --item 41 …)</div>
-        <div class="dim">  ⎿ worker w-petrovich-41-1 started in acme-api/fix-safari</div>
-        <br>
-        <div>⏺ Воркер закончил: причина — <span style="color:var(--cyan)">PaymentRequest</span> без await.</div>
-        <div>  PR #1288, тесты зелёные. Правка трогает общий код оплаты.</div>
-        <br>
-        <div>⏺ Bash(herdr-bots item set 41 --status needs-you --ask "Выкатывать за флагом или всем?" …)</div>
-        <div>  Спросил вас в панели Bots: выкатывать за флагом или всем? Рекомендую за флагом.</div>
-        <br>
-        <div style="border:1px solid var(--border);border-radius:6px;padding:8px 10px;color:var(--dim)">&gt; </div>
-        <div class="dim" style="margin-top:6px">  ⏵⏵ bypass permissions on</div>
+    <div class="grow" style="display:flex">
+      <div class="terminal grow">
+        <div class="banner" data-copy="terminal-head"></div>
+        <div class="user">› Исправь оплату в Safari 17 и открой PR. Перед выкаткой покажи результат.</div>
+        <div><div class="reply">Завёл дело #41. Проверю, где прерывается оплата.</div></div>
+        <div><div class="reply">Ran ws -C ~/work/acme-api up fix-safari</div>
+          <div class="output">└ ~/work/acme-api.tasks/fix-safari</div></div>
+        <div><div class="reply">Передал задачу воркеру. Попрошу его добавить тест для Safari 17.</div>
+          <div class="output">└ w-petrovich-41-1 · fix-safari</div></div>
+        <div><div class="reply">Воркер открыл <span class="link">PR #1288</span>. Проверил правку и прогнал тесты.</div>
+          <p>До вызова PaymentRequest не дожидались результата проверки. Добавили await.</p>
+          <p>В Safari 17 окно оплаты теперь открывается.</p></div>
+        <div class="reply">Правка затрагивает все браузеры. Предлагаю начать с Safari за флагом.<br>Вопрос оставил в деле #41.</div>
+        <div class="input"><div class="user">› <i class="cursor"></i></div><div class="status">medium · Dec 11, 12:00</div></div>
       </div>
-      <div class="pnl">
-        <div class="ptabs"><span class="pt on">Bots</span><span class="pt">Inbox <span class="badge bl">3</span></span><span class="ic">⚙</span><span class="ic">+</span></div>
-        <div class="pbody">
-          <div class="crumb"><span class="dim">←</span><div class="av a1">П</div><b class="grow">Петрович</b><span class="chip b">working</span><span class="dim">⋯</span></div>
-          <div class="muted small" style="margin:-4px 0 8px 22px">codex · gpt-5.5 · next: Утренний обзор 09:00</div>
-          <div class="row" style="margin-bottom:6px"><span class="btn sm">Open chat</span><span class="btn sm">Settings…</span></div>
-
-          <div class="h2">Needs you <span class="badge or">1</span></div>
-          <div class="card ask" style="padding:10px 12px">
-            <div class="row small"><span class="dim">#41</span><b class="ell">Починить оформление заказа в Safari</b></div>
-            <div style="margin:6px 0 8px">Выкатывать за флагом или всем?</div>
-            <div class="row"><span class="btn pri sm">За флагом <span class="rec">rec.</span></span><span class="btn sm">Всем</span><div class="field ph grow" style="height:22px;font-size:12px">Answer…</div></div>
+      <aside class="panel">
+        <div class="panel-head" data-copy="panel-head"></div>
+        <div class="panel-body">
+          <div class="row"><i data-icon="left"></i><i class="avatar">П</i><h1>Петрович</h1><span class="pill blocked end">Needs you</span><span>⋯</span></div>
+          <div class="actions"><button>Open chat</button><button>Settings…</button></div>
+          <div class="cluster"><h2>Needs you <span class="badge blocked">2</span></h2>
+            <div class="card attention stack" data-copy="ask"></div><div class="card attention stack" data-copy="blocked-run"></div>
           </div>
-
-          <div class="h2">Working <span class="n">1</span></div>
-          <div class="list">
-            <div class="it" style="padding:7px 10px"><span class="n">#43</span><span class="spin"></span><span class="grow ell">Ускорить тесты API</span><span class="chip g">PR #1291</span></div>
-            <div class="it" style="padding:5px 10px 7px 50px;font-size:11.5px"><span class="muted">⚙ worker · acme-api/speedup-tests · 18m</span><span style="margin-left:auto" class="lnk">Terminal</span></div>
+          <div class="cluster"><h2>Working <span class="dim">1</span></h2>
+            <div class="card stack">
+              <div class="row task-line"><span class="id">#43</span><i class="spin"></i><b>Ускорить тесты API</b><span class="link end">PR #1291</span></div>
+              <div class="worker sub">Worker · acme-api / speedup-tests · 18m</div>
+              <div class="actions worker"><button>Open terminal</button><button class="danger">Stop worker…</button></div>
+            </div>
           </div>
-          <div class="h2">Waiting <span class="n">1</span></div>
-          <div class="list"><div class="it" style="padding:7px 10px"><span class="n">#42</span><span class="dot p"></span><span class="grow ell">Обновить зависимости</span><span class="dim small">CI #1290</span></div></div>
-          <div class="h2">Planned <span class="n">1</span></div>
-          <div class="list"><div class="it" style="padding:7px 10px"><span class="n">#44</span><span class="dot"></span><span class="grow ell">Разобрать флаки в e2e</span></div></div>
-          <div class="h2">› Closed <span class="n">20</span></div>
-          <div class="h2">› Automations <span class="n">3</span><span class="dim small" style="margin-left:auto;text-transform:none;letter-spacing:0;font-weight:400">next 09:00</span></div>
-          <div class="h2">› Chats <span class="n">4</span></div>
-          <div class="h2">› Memory <span class="dim small" style="margin-left:auto;text-transform:none;letter-spacing:0;font-weight:400">4 300 / 6 000 · tidy 03:17</span></div>
+          <div class="cluster"><h2>Waiting <span class="dim">1</span></h2>
+            <div class="row task-line"><span class="id">#42</span>Обновить зависимости<span class="end dim">CI · PR #1290 · 12:30</span></div>
+          </div>
+          <div class="cluster"><h2>Planned <span class="dim">1</span></h2>
+            <div class="row task-line"><span class="id">#44</span>Разобрать нестабильные тесты</div>
+          </div>
+          <div class="cluster"><h2>Finished <span class="dim">1</span></h2>
+            <div class="row task-line"><span class="id">#40</span>Обновить форму входа<span class="pill done end">Done</span></div>
+          </div>
+          <div>
+            <div class="jump"><i data-icon="clock"></i>Automations<span class="end">3</span><i data-icon="right"></i></div>
+            <div class="jump"><i data-icon="chat"></i>Chats<span class="end">Home Chat</span><i data-icon="right"></i></div>
+            <div class="jump"><i data-icon="book"></i>Memory<span class="end">3,828 characters · 41 lines</span><i data-icon="right"></i></div>
+          </div>
         </div>
-      </div>
+      </aside>
     </div>
-  </div>
-</div>
+  </main>
 </section>
 
-<!-- ============ 2. Панель: список ботов, входящие, открытый item ============ -->
-<section id="panel-views" style="width:1340px;height:860px;background:var(--bg)">
-  <div class="cell" style="left:20px;top:20px">
-    <div class="cap"><span class="num">1</span><b>Bots</b> all bots, their workers</div>
-    <div class="pnl alone" style="height:790px">
-      <div class="ptabs"><span class="pt on">Bots</span><span class="pt">Inbox <span class="badge bl">3</span></span><span class="ic">⚙</span><span class="ic">+</span></div>
-      <div class="pbody">
-        <div class="bcard">
-          <div class="top"><div class="av a1">П</div><div class="grow"><div class="row"><b>Петрович</b><span class="small" style="color:var(--blue)">working</span><span class="badge or" style="margin-left:auto">1</span></div><div class="muted small ell">next: Утренний обзор 09:00 · tidy 03:17</div></div></div>
-          <div class="w"><span class="spin"></span>#43 Ускорить тесты API<span class="dim" style="margin-left:auto">worker · 18m</span></div>
-          <div class="w"><span class="dot o"></span>#41 needs you: за флагом или всем?</div>
+<!-- I.2 -->
+<section id="panel-views" class="gallery">
+  <figure>
+    <figcaption><span class="index">1</span><b>Bots</b> All bots</figcaption>
+    <aside class="panel"><div class="panel-head" data-copy="panel-head"></div>
+      <div class="panel-body">
+        <div class="card stack">
+          <div data-copy="petrovich"></div>
+          <div class="card attention stack" data-copy="ask"></div>
+          <div class="card attention stack" data-copy="blocked-run"></div>
         </div>
-        <div class="bcard">
-          <div class="top"><div class="av a2">Р</div><div class="grow"><div class="row"><b>Ревьюер</b><span class="small muted">idle</span></div><div class="muted small ell">next: PR review 14:00 · tidy 03:42</div></div></div>
-        </div>
-        <div class="bcard">
-          <div class="top"><div class="av a3">С</div><div class="grow"><div class="row"><b>Стендап</b><span class="small" style="color:var(--yellow)">not ready</span></div><div class="small" style="color:var(--yellow);margin-top:2px">Open the bot's chat and confirm the agent's dialogs</div></div></div>
-        </div>
-        <div class="bcard" style="opacity:.8">
-          <div class="top"><div class="av a4">Д</div><div class="grow"><div class="row"><b>Дежурный</b><span class="small muted">❙❙ paused</span></div><div class="muted small">automations stopped</div></div></div>
-        </div>
-        <div class="muted small" style="margin-top:14px;line-height:1.5">Click a bot: its home (items, automations, chats, memory). A chat, a run or a worker opens as a bot tab: its own group in the tabs row, outside every space.</div>
+        <div class="card"><div class="row bot-title"><i class="avatar gray">С</i><b>Смотритель</b><span class="pill yellow">Not ready</span></div>
+          <div class="row sub">Confirm agent dialogs<button class="end">Open chat</button></div></div>
+        <div class="card"><div class="row bot-title"><i class="avatar green">Д</i><b>Дежурный</b><span class="pill working">Working</span></div>
+          <div class="sub">Проверка журналов · 4m</div></div>
+        <div class="card"><div class="row bot-title"><i class="avatar gray">А</i><b>Архивариус</b><span class="pill idle">Paused</span></div>
+          <div class="sub">Automations paused</div></div>
+        <div class="card"><div class="row bot-title"><i class="avatar green">Р</i><b>Ревьюер</b><span class="pill idle">Idle</span></div>
+          <div class="sub">Next · PR review at 13:00</div></div>
+        <div class="card stack"><div class="row bot-title"><i class="avatar gray">Т</i><b>Тестировщик</b><span class="pill yellow">Starts after reset</span></div>
+          <div class="sub">Проверить сборку · Dec 11, 15:20</div></div>
       </div>
-    </div>
-  </div>
-
-  <div class="cell" style="left:460px;top:20px">
-    <div class="cap"><span class="num">2</span><b>Inbox</b> results and summaries of all bots</div>
-    <div class="pnl alone" style="height:790px">
-      <div class="ptabs"><span class="pt">Bots</span><span class="pt on">Inbox <span class="badge bl">3</span></span><span class="ic">⚙</span><span class="ic">+</span></div>
-      <div class="pbody">
-        <div class="row" style="margin-bottom:10px"><div class="field" style="height:24px;font-size:12px">All bots <span class="caret">⌄</span></div><span class="btn ghost sm">Unread</span><span style="flex:1"></span><span class="btn sm">Mark all read</span></div>
-        <div class="col" style="gap:8px">
-          <div class="card ask" style="padding:10px 12px">
-            <div class="row small"><div class="av a1" style="width:16px;height:16px;font-size:9px;border-radius:4px">П</div><b>Needs you · #41</b><span class="dim" style="margin-left:auto">12m</span></div>
-            <div style="margin:6px 0 8px">Выкатывать за флагом или всем?</div>
-            <div class="row"><span class="btn pri sm">За флагом</span><span class="btn sm">Всем</span><span class="btn ghost sm">Open item</span></div>
-          </div>
-          <div class="card" style="padding:10px 12px">
-            <div class="row small"><div class="av a1" style="width:16px;height:16px;font-size:9px;border-radius:4px">П</div><b>Утренний обзор</b><span class="chip g">done</span><span class="dim" style="margin-left:auto">09:02</span></div>
-            <div class="small" style="margin:6px 0 8px;line-height:1.5">Вчера: слит PR #1285, 2 задачи ws закрыты. #41 ждёт вашего решения, #42 ждёт CI.</div>
-            <div class="row"><span class="btn sm">Open run</span><span class="btn sm">Ask…</span><span class="btn ghost sm" style="margin-left:auto">Read</span></div>
-          </div>
-          <div class="card" style="padding:10px 12px">
-            <div class="row small"><div class="av a1" style="width:16px;height:16px;font-size:9px;border-radius:4px">П</div><b>Tidy-up</b><span class="chip g">applied</span><span class="chip y">fixed</span><span class="dim" style="margin-left:auto">03:18</span></div>
-            <div class="muted small" style="margin:6px 0 8px">MEMORY.md 4 100 → 4 300 · +2 −1. Learned: тесты API с -p 4.</div>
-            <div class="row"><span class="btn sm">Diff</span><span class="btn sm">Undo</span></div>
-          </div>
-          <div class="card" style="padding:10px 12px">
-            <div class="row small"><div class="av a1" style="width:16px;height:16px;font-size:9px;border-radius:4px">П</div><b>Suggestion for SOUL.md</b></div>
-            <div class="small" style="margin:6px 0 8px">«Перед выкаткой правок в оплате спрашивать про флаг.»</div>
-            <div class="row"><span class="btn pri sm">Apply</span><span class="btn sm">Dismiss</span></div>
-          </div>
-          <div class="card" style="padding:10px 12px;border-color:rgba(229,192,123,.4)">
-            <div class="row small"><div class="av a2" style="width:16px;height:16px;font-size:9px;border-radius:4px">Р</div><b>Memory shrank by 38%</b><span class="chip y">warning</span></div>
-            <div class="row" style="margin-top:8px"><span class="btn sm">Diff</span><span class="btn sm">Undo</span></div>
-          </div>
-          <div class="card" style="padding:10px 12px;border-color:rgba(224,108,117,.4)">
-            <div class="row small"><div class="av a1" style="width:16px;height:16px;font-size:9px;border-radius:4px">П</div><b>Not delivered to Telegram</b><span class="chip r">5 attempts</span></div>
-            <div class="row" style="margin-top:8px"><span class="btn sm">Send again</span><span class="btn sm">Show answer</span></div>
-          </div>
-          <div class="card" style="padding:10px 12px;border-color:rgba(224,108,117,.4)">
-            <div class="row small"><div class="av a3" style="width:16px;height:16px;font-size:9px;border-radius:4px">С</div><b>Run did not start</b><span class="chip r">not_ready</span></div>
-            <div class="row" style="margin-top:8px"><span class="btn sm">Open terminal</span></div>
-          </div>
+    </aside>
+  </figure>
+  <figure>
+    <figcaption><span class="index">2</span><b>Inbox</b> Results, summaries and errors</figcaption>
+    <aside class="panel inbox"><div class="panel-head" data-copy="panel-head"></div>
+      <div class="panel-body">
+        <div class="row"><div class="field">All bots<i data-icon="down"></i></div><small>Unread</small><i class="switch"></i><button class="end">Mark all read</button></div>
+        <div class="card stack">
+          <div class="row"><i class="dot unread"></i><b>Петрович · Telegram</b><span class="pill blocked">Not delivered</span><time class="end">10:50</time></div>
+          <p class="muted">«Что с обновлением?»</p><p>Жду результатов CI в PR #1290.</p>
+          <small class="blocked">Connection failed after 6 attempts.</small>
+          <div class="actions"><button>Send again</button><button class="plain end">Mark read</button></div>
+        </div>
+        <div class="card stack">
+          <div class="row"><i class="dot unread"></i><b>Петрович · Утренний обзор</b><span class="pill done">Done</span><time class="end">09:02</time></div>
+          <p>Вчера слили PR #1285. Без ревью и PR остались тесты импорта. Сегодня жду CI в PR #1290.</p>
+          <div class="file"><i data-icon="file"></i>standup.md<time class="end">2m 04s</time></div>
+          <div class="actions"><button>Open run</button><button>Ask the bot…</button><button class="plain end">Mark read</button></div>
+        </div>
+        <div class="card stack">
+          <div class="row"><i class="dot unread"></i><b>Петрович · Tidy-up</b><span class="pill done">Updated</span><time class="end">03:04</time></div>
+          <small>Reviewer · Corrected</small>
+          <p>Вынес детали тестов в отдельную тему.</p>
+          <div class="sub">5,800 → 3,828 characters · 62 → 41 lines</div>
+          <small class="yellow">MEMORY.md shrank by 34%.</small>
+          <p><b>SOUL.md</b> · Перед выкаткой изменений оплаты уточнять, нужен ли флаг.</p>
+          <div class="actions"><button>Open SOUL.md</button><button>Diff</button><button>Undo</button><button class="plain end">Mark read</button></div>
+        </div>
+        <div class="card stack">
+          <div class="row"><b>Петрович · Проверка агента</b><span class="pill blocked">Timed out</span><time class="end">Dec 10</time></div>
+          <p>No answer within 30 minutes.</p><div class="actions"><button>Open run</button><time class="end">18:42</time></div>
         </div>
       </div>
-    </div>
-  </div>
-
-  <div class="cell" style="left:900px;top:20px">
-    <div class="cap"><span class="num">3</span><b>Item</b> ← returns to the bot</div>
-    <div class="pnl alone" style="height:790px">
-      <div class="ptabs"><span class="pt on">Bots</span><span class="pt">Inbox <span class="badge bl">3</span></span><span class="ic">⚙</span><span class="ic">+</span></div>
-      <div class="pbody">
-        <div class="crumb"><span class="dim">←</span><div class="av a1" style="width:18px;height:18px;font-size:10px">П</div><span class="muted">Петрович</span><span class="dim">/</span><span>#41</span><span class="chip o" style="margin-left:auto">needs you</span></div>
-        <div style="font-size:15px;font-weight:600;margin-bottom:6px">Починить оформление заказа в Safari</div>
-        <div class="row small muted" style="margin-bottom:12px">Assignee <span class="field" style="height:22px;color:var(--text)">Петрович <span class="caret">⌄</span></span><span>· Dec 10</span></div>
-        <div class="lbl">Done means</div>
-        <div class="small" style="margin-bottom:10px">PR слит, тесты зелёные, в Safari 17 оплата проходит.</div>
-        <div class="lbl">Links</div>
-        <div class="row" style="flex-wrap:wrap;gap:5px;margin-bottom:12px"><span class="chip g">PR #1288</span><span class="chip">⚙ worker · done</span><span class="chip">acme-api/fix-safari</span><span class="chip">run r15</span></div>
-        <div class="card ask" style="padding:10px 12px;margin-bottom:12px">
-          <div style="margin-bottom:8px">Выкатывать за флагом или всем?</div>
-          <div class="row"><span class="btn pri sm">За флагом <span class="rec">rec.</span></span><span class="btn sm">Всем</span></div>
-          <div class="field ph" style="height:24px;margin-top:8px;font-size:12px">Your answer…</div>
-        </div>
-        <div class="lbl">Activity</div>
-        <div class="col small" style="gap:7px;margin-bottom:12px">
-          <div class="row" style="align-items:flex-start"><span class="dim" style="width:42px;flex:none">Dec 10</span><span class="chip">bot</span><span>created</span></div>
-          <div class="row" style="align-items:flex-start"><span class="dim" style="width:42px;flex:none">Dec 10</span><span class="chip">bot</span><span>worker started in acme-api/fix-safari</span></div>
-          <div class="row" style="align-items:flex-start"><span class="dim" style="width:42px;flex:none">11:42</span><span class="chip b">worker</span><span>Готово: PaymentRequest без await. PR #1288. <span class="lnk">report.md</span></span></div>
-          <div class="row" style="align-items:flex-start"><span class="dim" style="width:42px;flex:none">11:48</span><span class="chip o">bot</span><span>needs you</span></div>
-        </div>
-        <div class="field ta ph" style="min-height:42px;font-size:12px">Comment… the bot wakes in this item's chat</div>
-        <div class="row" style="margin-top:8px"><span class="btn sm">Comment</span><span style="flex:1"></span><span class="btn sm">Close…</span><span class="btn sm dan">Cancel…</span></div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- ============ 3. Состояния панели Bots ============ -->
-<section id="panel-states" style="width:1340px;height:700px;background:var(--bg)">
-  <div class="cell" style="left:20px;top:20px">
-    <div class="cap"><span class="num">1</span><b>No bots yet</b></div>
-    <div class="pnl alone" style="height:230px">
-      <div class="ptabs"><span class="pt on">Bots</span><span class="pt">Inbox</span><span class="ic">⚙</span><span class="ic">+</span></div>
-      <div class="pbody">
-        <div class="muted small" style="margin-bottom:10px;line-height:1.5">A bot is an agent with its own folder, memory and skills. It wakes on a schedule or an event and works outside your spaces.</div>
-        <div class="row"><span class="btn">New bot…</span><span class="btn ghost">From a template…</span></div>
-      </div>
-    </div>
-  </div>
-  <div class="cell" style="left:460px;top:20px">
-    <div class="cap"><span class="num">2</span><b>Daemon stopped</b> tickAt &gt; 90 s</div>
-    <div class="pnl alone" style="height:230px">
-      <div class="ptabs"><span class="pt on">Bots</span><span class="pt">Inbox</span><span class="ic">⚙</span><span class="ic">+</span></div>
-      <div class="pbody">
-        <div class="hint r" style="margin:0 0 10px;display:flex;align-items:center;gap:8px">Bots daemon stopped <span class="btn sm" style="margin-left:auto">Start</span></div>
-        <div class="bcard" style="opacity:.55"><div class="top"><div class="av a1">П</div><div class="grow"><b>Петрович</b><div class="muted small">no schedule while stopped</div></div></div></div>
-      </div>
-    </div>
-  </div>
-  <div class="cell" style="left:900px;top:20px">
-    <div class="cap"><span class="num">3</span><b>Bots button</b> in the tabs row, next to Files and Repos</div>
-    <div class="card" style="width:420px;padding:12px 14px">
-      <div class="row" style="margin-bottom:10px"><div class="topbtn">▤ Files</div><div class="topbtn">◫ Repos</div><div class="topbtn">◉ Bots</div><span class="muted small">nothing waits</span></div>
-      <div class="row" style="margin-bottom:10px"><div class="topbtn">▤ Files</div><div class="topbtn">◫ Repos</div><div class="topbtn">◉ Bots <span class="badge or">2</span></div><span class="muted small">needs you</span></div>
-      <div class="row" style="margin-bottom:10px"><div class="topbtn">▤ Files</div><div class="topbtn">◫ Repos</div><div class="topbtn">◉ Bots <span class="dot r"></span></div><span class="muted small">daemon stopped or an error</span></div>
-      <div class="row"><div class="topbtn">▤ Files</div><div class="topbtn">◫ Repos</div><div class="topbtn on">◉ Bots</div><span class="muted small">panel shown</span></div>
-    </div>
-  </div>
-
-  <div class="cell" style="left:20px;top:300px">
-    <div class="cap"><span class="num">4</span><b>Bot menu</b> right click or ⋯</div>
-    <div class="pnl alone" style="height:350px">
-      <div class="ptabs"><span class="pt on">Bots</span><span class="pt">Inbox</span><span class="ic">⚙</span><span class="ic">+</span></div>
-      <div class="pbody">
-        <div class="bcard"><div class="top"><div class="av a1">П</div><div class="grow"><div class="row"><b>Петрович</b><span class="small" style="color:var(--blue)">working</span><span class="badge or" style="margin-left:auto">1</span></div><div class="muted small">next: Утренний обзор 09:00</div></div></div></div>
-      </div>
-      <div class="menu" style="left:150px;top:96px">
-        <div class="h">Open chat</div>
-        <div>Settings…</div>
+    </aside>
+  </figure>
+  <figure>
+    <figcaption><span class="index">3</span><b>Item #41</b> Needs you</figcaption>
+    <aside class="panel"><div class="panel-head" data-copy="panel-head"></div><div class="panel-body detail" data-copy="item"></div></aside>
+  </figure>
+  <figure>
+    <figcaption><span class="index">4</span><b>Chats</b> Completed run</figcaption>
+    <aside class="panel"><div class="panel-head" data-copy="panel-head"></div>
+      <div class="panel-body journal">
+        <div class="row"><i data-icon="left"></i><i class="avatar tiny">П</i>Петрович<span class="dim">/</span>Chats<span class="dim">/</span>Run 17</div>
+        <div class="stack"><div class="row"><h1>Утренний обзор</h1><span class="pill done end">Done</span></div>
+          <small>Dec 11 · 09:00 – 09:02 · 2m 04s</small></div>
         <hr>
-        <div>New chat…</div>
-        <div>Tidy now</div>
-        <div>Pause</div>
-        <hr>
-        <div>Open folder</div>
-        <div>Run doctor</div>
+        <div class="turn"><div class="row"><b>Утренний обзор</b><time class="end">09:00</time></div>
+          <p>Собери утреннюю сводку по acme-api. Что закончили вчера и что делать дальше?</p>
+          <p>Проверь, есть ли завершённые задачи без ревью и PR. Приложи полный отчёт.</p></div>
+        <div class="turn answer"><div class="row"><i class="avatar tiny">П</i><b>Петрович</b><time class="end">09:02</time></div>
+          <p>Вчера слили PR #1285. Без ревью и PR остались тесты импорта. Сегодня жду CI в PR #1290.</p>
+          <div class="file"><i data-icon="file"></i>standup.md</div></div>
+      </div>
+    </aside>
+  </figure>
+</section>
+
+<!-- I.3 -->
+<section id="panel-states" class="gallery">
+  <figure class="empty"><figcaption><span class="index">1</span><b>No bots yet</b></figcaption>
+    <aside class="panel"><div class="panel-head" data-copy="panel-head"></div>
+      <div class="stack empty-state"><p>A bot remembers your preferences and handles work on a schedule or when an agent finishes.</p><button class="primary">New bot…</button></div>
+    </aside>
+  </figure>
+  <figure><figcaption><span class="index">2</span><b>Daemon stopped</b></figcaption>
+    <aside class="panel"><div class="panel-head" data-copy="panel-head"></div><div class="panel-body">
+      <div class="card attention row"><i class="dot blocked"></i><b class="blocked">Bots daemon stopped</b><button class="end">Start</button></div>
+      <div class="card" data-copy="petrovich"></div>
+    </div></aside>
+  </figure>
+  <figure><figcaption><span class="index">3</span><b>Bots button</b> Idle, needs you, error</figcaption>
+    <div class="box col button-set">
+      <div class="row panel-buttons"><div><i data-icon="folder"></i>Files</div><div><i data-icon="branch"></i>Repos</div><div><i data-icon="bot"></i>Bots</div></div>
+      <div class="row panel-buttons" data-copy="navigation"></div>
+      <div class="row panel-buttons"><div><i data-icon="folder"></i>Files</div><div><i data-icon="branch"></i>Repos</div><div><i data-icon="bot"></i>Bots<i class="dot blocked"></i></div></div>
+    </div>
+  </figure>
+  <figure><figcaption><span class="index">4</span><b>Bot menu</b></figcaption>
+    <aside class="panel"><div class="panel-head" data-copy="panel-head"></div><div class="panel-body">
+      <div class="card" data-copy="petrovich"></div>
+      <div class="menu"><div class="picked-tab">Open chat</div><div>Settings…</div><hr><div>New chat…</div><div>Tidy now</div><hr><div>Show in Finder</div><div>Run doctor</div></div>
+    </div></aside>
+  </figure>
+  <figure><figcaption><span class="index">5</span><b>General settings</b></figcaption>
+    <div class="box settings">
+      <header><h1>Bots settings</h1><button class="icon" aria-label="Close"><i data-icon="close"></i></button></header>
+      <div class="stack">
+        <div class="row"><h2>Daemon</h2><button class="end">Open terminal</button></div>
+        <div class="row"><i class="dot done"></i>herdr-bots <small>0.9.1 · PID 4182 · last tick 12s ago</small></div>
+        <hr><h2>Sources</h2>
+        <div class="row">Herdr<span class="pill done end">Connected</span></div>
+        <div class="row">Telegram · Петрович<span class="pill done end">Connected</span></div>
+        <hr><h2>Data folder</h2><code>~/.local/share/herdr-bots/</code>
+        <div class="actions"><button>Run doctor</button></div>
       </div>
     </div>
-  </div>
-  <div class="cell" style="left:460px;top:300px">
-    <div class="cap"><span class="num">5</span><b>Bots settings</b> ⚙ in the panel</div>
-    <div class="card" style="width:420px;background:var(--raised)">
-      <div class="row" style="margin-bottom:4px"><span class="grow">Bots on</span><span class="sw on"></span></div>
-      <div class="muted small" style="margin-bottom:10px">Off: no automations, no channels. Folders, memory and chats stay.</div>
-      <div class="row" style="margin-bottom:4px"><span class="grow">Keep the Mac awake while bots work</span><span class="sw on"></span></div>
-      <div class="muted small" style="margin-bottom:10px">caffeinate -i only during a run or a background session.</div>
-      <div class="sep"></div>
-      <div class="kv small" style="grid-template-columns:80px 1fr">
-        <span class="k">Daemon</span><span>pid 4182 · 0.9.0 · tick 12 s ago</span>
-        <span class="k">Sources</span><span><span style="color:var(--green)">herdr ok</span> · <span style="color:var(--green)">telegram:petrovich ok</span></span>
-        <span class="k">Folder</span><span class="mono ell">~/.local/share/herdr-tools/bots</span>
+  </figure>
+  <figure><figcaption><span class="index">6</span><b>Notifications</b></figcaption>
+    <div class="stack">
+      <div class="notice"><div class="row"><i class="dot blocked"></i><b>Петрович · Needs you</b><time class="end">11:54</time></div><p>Run 18 waits for input</p></div>
+      <div class="notice"><div class="row"><i class="dot blocked"></i><b>Петрович · Needs you</b><time class="end">11:48</time></div><p>#41 · Выкатывать за флагом или всем?</p></div>
+      <div class="notice"><div class="row"><i class="dot done"></i><b>Петрович · Утренний обзор</b><time class="end">09:02</time></div><p>Вчера слили PR #1285. Без ревью и PR остались тесты импорта. Сегодня жду CI в PR #1290.</p></div>
+      <div class="notice"><div class="row"><i class="dot blocked"></i><b>Петрович · Timed out</b><time class="end">Dec 10, 18:42</time></div><p>Проверка агента · No answer within 30 minutes.</p></div>
+    </div>
+  </figure>
+  <figure class="narrow"><figcaption><span class="index">7</span><b>Item #41</b> 280 px</figcaption>
+    <aside class="panel"><div class="panel-head" data-copy="panel-head"></div><div class="panel-body detail" data-copy="item"></div></aside>
+  </figure>
+</section>
+
+<!-- I.4 -->
+<section id="dialog-overview" class="dialogs">
+  <div class="dialog">
+    <header data-copy="bot-head" data-tab="Overview"></header>
+    <div class="dialog-body">
+      <div class="names">
+        <div><span class="label">Name</span><div class="field">Петрович</div></div>
+        <div><span class="label">Folder</span><div class="row"><div class="field path muted grow">~/.local/share/herdr-bots/bots/petrovich</div><button>Show in Finder</button></div></div>
       </div>
-      <div class="row" style="margin-top:12px"><span class="btn sm">Run doctor</span><span class="btn sm">Daemon terminal</span></div>
-    </div>
-  </div>
-  <div class="cell" style="left:900px;top:300px">
-    <div class="cap"><span class="num">6</span><b>Notifications</b> a click opens the panel or a bot tab</div>
-    <div class="toast" style="position:relative;margin-bottom:10px;width:420px">
-      <div class="row"><div class="av a1" style="width:18px;height:18px;font-size:10px">П</div><b>Петрович needs you</b><span class="dim small" style="margin-left:auto">now</span></div>
-      <div style="margin:6px 0 2px">#41 Выкатывать за флагом или всем?</div>
-      <div class="muted small">opens #41 in the Bots panel</div>
-    </div>
-    <div class="toast" style="position:relative;margin-bottom:10px;width:420px">
-      <div class="row"><div class="av a2" style="width:18px;height:18px;font-size:10px">Р</div><b>Ревьюер · PR review</b><span class="dim small" style="margin-left:auto">2m</span></div>
-      <div class="muted small" style="margin-top:6px">acme/api#1288: 2 risky spots · opens the card in Inbox</div>
-    </div>
-    <div class="toast" style="position:relative;width:420px;border-color:rgba(224,108,117,.5)">
-      <div class="row"><span class="dot r"></span><b>Петрович · run blocked</b><span class="dim small" style="margin-left:auto">5m</span></div>
-      <div class="muted small" style="margin-top:6px">r18 waits for input · opens its bot tab</div>
+      <div class="stack"><div class="row"><h2>Session defaults</h2><small class="end">Applies to new chats and separate runs.</small></div>
+        <div class="stack profile" data-copy="profile"></div></div>
+      <div class="group">
+        <div class="row">Automations on<i class="switch on end"></i></div>
+        <div class="row">Home Chat<small>Since Dec 9, 09:12</small><button class="end">Open chat</button></div>
+      </div>
+      <div class="stack"><h2>Files</h2><div class="actions"><button>Open SOUL.md</button><button>Open MEMORY.md</button><button>Open AGENTS.md</button><button>Open .mcp.json</button></div></div>
+      <div class="stack"><h2>Diagnostics</h2><div class="row"><button>Run doctor</button><i data-icon="mark" class="done"></i><small>All checks passed · 11:50</small></div></div>
+      <div class="actions"><button class="danger">Delete bot…</button></div>
     </div>
   </div>
 </section>
 
-<!-- ============ 10. Первый запуск: окно Home Chat ============ -->
-<section id="first-run" style="width:1440px;height:760px">
-<div class="win">
-  <div class="side">
-    <div class="search">⌕ <span>Search or run</span><span class="k">⇧⌘P</span></div>
-    <div class="hdr">Spaces <span class="ic">+</span></div>
-    <div class="sp sel"><span class="dot g"></span>acme-api</div>
-  </div>
-  <div class="main">
-    <div class="tabbar">
-      <div class="tab">›_ shell</div>
-      <div class="tab" style="color:var(--dim)">+</div>
-      <div class="vsep"></div>
-      <div class="btabs"><div class="tab sel"><span class="av a2" style="width:16px;height:16px;font-size:9px;border-radius:4px">Р</span>Ревьюер<span class="x">✕</span></div></div>
-      <div style="flex:1"></div>
-      <div class="topbtn">▤ Files</div><div class="topbtn">◫ Repos</div><div class="topbtn on">◉ Bots</div>
-    </div>
-    <div style="flex:1;display:flex;min-height:0;position:relative">
-      <div class="tb term" style="flex:1;padding:16px 20px;overflow:hidden">
-          <div style="color:#e5a15b">✻ Claude Code</div>
-          <div class="dim">cwd: ~/.local/share/herdr-tools/bots/reviewer</div>
-          <br>
-          <div>⏺ Bash(herdr-bots doctor reviewer)</div>
-          <div class="dim">  ⎿ daemon ok · hooks ok · gh installed · gh auth: not signed in</div>
-          <br>
-          <div>⏺ Привет, я Ревьюер. Я буду смотреть PR, где ждут вашего</div>
-          <div>  ревью, и писать, где риск и каких тестов не хватает.</div>
-          <div>  В GitHub я ничего не пишу без вашего разрешения.</div>
-          <br>
-          <div>  Чтобы начать, нужно две вещи:</div>
-          <div>  1. Войдите в GitHub: <span style="color:var(--cyan)">gh auth login</span>.</div>
-          <div>  2. Какие репозитории смотреть? Например: <span style="color:var(--cyan)">acme/api</span>.</div>
-          <br>
-          <div>  Потом разберу один открытый PR как пример, запишу в</div>
-          <div>  SOUL.md, как работаю, и включу проверку раз в час.</div>
-          <br>
-          <div style="border:1px solid var(--border);border-radius:6px;padding:7px 10px;color:var(--muted)">&gt; acme/api, вход в gh сделал<span style="background:var(--text);color:var(--bg)"> </span></div>
-      </div>
-      <div class="pnl">
-        <div class="ptabs"><span class="pt on">Bots</span><span class="pt">Inbox</span><span class="ic">⚙</span><span class="ic">+</span></div>
-        <div class="pbody">
-          <div class="bcard">
-            <div class="top"><div class="av a2">Р</div><div class="grow"><div class="row"><b>Ревьюер</b><span class="small" style="color:var(--yellow)">not ready</span></div><div class="small" style="color:var(--yellow);margin-top:3px;line-height:1.45">Confirm the agent's dialogs in its chat. Automations stay off until the first answer.</div></div></div>
+<!-- I.5 -->
+<section id="dialog-automations" class="dialogs">
+  <div class="dialog">
+    <header data-copy="bot-head" data-tab="Automations"></header>
+    <div class="dialog-body">
+      <div class="row"><h2>3 automations</h2><button class="end">Ask the bot to add one</button></div>
+      <div class="group">
+        <div class="rule"><i class="switch on"></i><div class="grow"><b>Утренний обзор</b><small>Weekdays at 09:00 · New terminal → Inbox</small></div>
+          <span class="pill done">Done</span><time>09:02</time><button>Run now</button><i data-icon="down"></i></div>
+        <div class="stack expanded">
+          <div class="row"><b>Run now</b><time>Dec 9, 09:14</time><small>Precheck passed · acme-api · 2 completed tasks → Started run</small></div>
+          <div class="row"><h2>Runs · Last 7 days</h2><button class="danger end">Remove automation…</button></div>
+          <div class="runs">
+            <time>Dec 11, 09:00</time><span class="pill done">Done</span><span>2m 04s · standup.md</span><button>Open run</button>
+            <time>Dec 10, 09:00</time><span class="pill idle">Skipped</span><span class="muted">No work</span><button>Open run</button>
+            <time>Dec 9, 09:14</time><span class="pill done">Done</span><span>1m 12s · Trial run</span><button>Open run</button>
           </div>
         </div>
+        <div class="rule"><i class="switch on"></i><div class="grow"><b>Проверка агента</b><small>When Codex finishes in ~/work/acme-api · New terminal → Inbox</small></div>
+          <span class="pill blocked">Needs you</span><button>Run now</button><i data-icon="down"></i></div>
+        <div class="stack expanded">
+          <div class="row"><h2>Runs · Last 7 days</h2><button class="danger end">Remove automation…</button></div>
+          <div class="runs">
+            <time>Dec 11, 11:54</time><span class="pill idle">Queued</span><span class="muted">Waiting for Run 18</span><button>Open run</button>
+            <time>Dec 11, 11:54</time><span class="pill blocked">Needs you</span><span>Run 18 waits for input</span><button>Open terminal</button>
+            <time>Dec 10, 18:12</time><span class="pill blocked">Timed out</span><span>30m · acme-api / update-deps</span><button>Open run</button>
+            <time>Dec 10, 16:39</time><span class="pill done">Done</span><span>6m · acme-api / import-tests</span><button>Open run</button>
+          </div>
+        </div>
+        <div class="rule"><i class="switch on"></i><div class="grow"><b>Проверки PR #1290</b><small>Once · acme/api#1290 by Dec 11, 12:30 · New terminal → Inbox and #42</small></div>
+          <span class="pill idle">Waiting</span><button>Run now</button><i data-icon="right"></i></div>
       </div>
     </div>
   </div>
-</div>
 </section>
 
-
-<!-- ============ 5. Диалог бота: Overview ============ -->
-<section id="dialog-overview" style="width:800px;height:680px">
-<div class="dim-bg"></div>
-<div class="dlg" style="left:40px;top:40px">
-  <div class="top"><div class="av a1 big" style="width:28px;height:28px;font-size:14px">П</div><b style="font-size:15px">Петрович</b><span class="chip b">working</span><span style="margin-left:auto" class="dim">✕</span></div>
-  <div class="tabs"><span class="on">Overview</span><span>Automations</span><span>Memory</span><span>Tools</span><span>Channels</span></div>
-  <div class="body">
-    <div class="grid2">
-      <div><div class="lbl">Name</div><div class="field">Петрович</div></div>
-      <div><div class="lbl">Folder</div><div class="field mono muted ell">~/.local/share/herdr-tools/bots/petrovich</div></div>
-    </div>
-    <div style="margin-top:12px"><div class="lbl">Purpose</div><div class="field ta">Помогаю вести acme-api: разбираю упавшие проверки, веду задачи до PR, утром даю сводку.</div></div>
-    <div class="grid3" style="margin-top:12px">
-      <div><div class="lbl">Agent</div><div class="field">codex <span class="caret">⌄</span></div></div>
-      <div><div class="lbl">Model</div><div class="field">gpt-5.5 <span class="caret">⌄</span></div></div>
-      <div><div class="lbl">Effort</div><div class="field">high <span class="caret">⌄</span></div></div>
-    </div>
-    <div class="muted small" style="margin-top:6px">Applies to the next session. Home Chat keeps its agent until New chat.</div>
-
-    <div class="h2">Home Chat</div>
-    <div class="row" style="margin-bottom:8px"><span class="cb"></span><span>Start a new chat every day</span><span class="muted small">after 30 min idle; the bot writes a handoff first</span></div>
-    <div class="row"><span class="btn sm">Open chat</span><span class="btn sm">New chat…</span><span class="muted small">running since Dec 9</span></div>
-
-    <div class="h2">Files</div>
-    <div class="row"><span class="btn sm">Open SOUL.md</span><span class="btn sm">Open MEMORY.md</span><span class="btn sm">Open AGENTS.md</span><span class="btn sm">Show in Finder</span></div>
-
-    <div class="h2">State</div>
-    <div class="row" style="margin-bottom:8px"><span class="sw"></span><span>Paused</span><span class="muted small">automations do not run; your messages still reach the chat</span></div>
-    <div class="row"><span class="btn sm">Run doctor</span><span class="muted small">last check: all good · hooks 2m ago</span></div>
-  </div>
-  <div class="bottom"><span class="btn dan sm">Delete bot…</span><span style="flex:1"></span><span class="btn pri">Done</span></div>
-</div>
-</section>
-
-<!-- ============ 6. Диалог бота: Automations ============ -->
-<section id="dialog-automations" style="width:1560px;height:680px">
-<div class="dim-bg"></div>
-<div class="dlg" style="left:40px;top:40px">
-  <div class="top"><div class="av a1" style="width:28px;height:28px;font-size:14px;border-radius:7px">П</div><b style="font-size:15px">Петрович</b><span style="margin-left:auto" class="dim">✕</span></div>
-  <div class="tabs"><span>Overview</span><span class="on">Automations</span><span>Memory</span><span>Tools</span><span>Channels</span></div>
-  <div class="body" style="padding-top:12px">
-    <div class="list">
-      <div class="it"><span class="sw on"></span><div class="grow"><div>Утренний обзор</div><div class="dim small">weekdays at 09:00 · new terminal → inbox</div></div><span class="chip g">done 09:02</span><span class="btn sm">Run now</span><span class="dim">⋯</span></div>
-      <div class="it" style="background:var(--raised)"><span class="sw on"></span><div class="grow"><div>Агент закончил</div><div class="dim small">when an agent is done in a space acme* · Home Chat → inbox</div></div><span class="chip r">timeout 18:42</span><span class="btn sm">Run now</span><span class="dim">⌃</span></div>
-      <div style="padding:8px 12px 10px 48px;background:var(--raised);border-bottom:1px solid var(--line)">
-        <div class="lbl">Runs · 7 days</div>
-        <div class="col small" style="gap:5px">
-          <div class="row"><span class="dim" style="width:96px">yesterday 18:12</span><span class="chip r">timeout</span><span class="muted grow ell">event: agent_done · acme-api/fix-safari · 30 min</span><span class="lnk">Open</span></div>
-          <div class="row"><span class="dim" style="width:96px">yesterday 16:40</span><span class="chip g">done</span><span class="muted grow ell">event: agent_done · acme-api/speedup-tests · 3m 10s</span><span class="lnk">Open</span></div>
-          <div class="row"><span class="dim" style="width:96px">yesterday 16:39</span><span class="chip">skipped · rate</span><span class="muted grow ell">less than 60 s after the previous run</span></div>
-          <div class="row"><span class="dim" style="width:96px">yesterday 15:02</span><span class="chip">skipped · own worker</span><span class="muted grow ell">w-petrovich-43-1 is the bot's worker</span></div>
-          <div class="row"><span class="dim" style="width:96px">Dec 9 22:10</span><span class="chip y">deferred · limit</span><span class="muted grow ell">5h window 93% · ran at 23:40</span></div>
+<!-- I.6 -->
+<section id="dialog-memory" class="dialogs">
+  <div class="dialog">
+    <header data-copy="bot-head" data-tab="Memory"></header>
+    <div class="dialog-body">
+      <div class="stack"><div class="row"><b>MEMORY.md</b><small>3,828 / 6,000 characters · 41 lines</small><button class="end">Open MEMORY.md</button></div>
+        <div class="meter"><i style="width:63.8%"></i></div></div>
+      <div class="group">
+        <div class="row"><i class="switch on"></i><b>Nightly tidy-up</b><small>Next · Dec 12, 03:00</small><button class="end">Tidy now</button></div>
+        <div class="row"><small>Last · Dec 11, 03:00 – 03:04</small><span class="pill done">Updated</span><span class="muted">Reviewer · Corrected</span></div>
+        <div class="stack profile" data-copy="reviewer"></div>
+      </div>
+      <div class="stack"><h2>History</h2>
+        <div class="group">
+          <div class="history"><time>Dec 11, 03:04</time><b>Tidy-up</b><span>MEMORY.md, memory/api.md, memory/archive.md</span><div class="actions"><button>Diff</button><button>Undo</button></div></div>
+          <div class="history"><time>Dec 10, 16:45</time><b>Bot</b><span>memory/import.md · <span class="link">Run 15</span></span><div class="actions"><button>Diff</button><button>Undo</button></div></div>
+          <div class="history"><time>Dec 10, 10:18</time><b>You</b><span>SOUL.md</span><div class="actions"><button>Diff</button><button>Undo</button></div></div>
+          <div class="history"><time>Dec 9, 14:05</time><b>Undo</b><span>MEMORY.md</span><div class="actions"><button>Diff</button></div></div>
+          <div class="history"><time>Dec 9, 13:41</time><b>Bot</b><span>MEMORY.md · <span class="link">Run 6</span></span><div class="actions"><time>Undone Dec 9</time><button>Diff</button></div></div>
         </div>
       </div>
-      <div class="it"><span class="sw on"></span><div class="grow"><div>CI #1290</div><div class="dim small">once: CI finished on acme/api#1290 · wakes item #42</div></div><span class="chip">waiting</span><span class="btn sm">Run now</span><span class="dim">⋯</span></div>
-      <div class="it"><span class="sw"></span><div class="grow"><div class="muted">Флаки по пятницам</div><div class="dim small">Fridays at 16:00 · precheck: ./scripts/flaky.sh</div></div><span class="chip">off</span><span class="btn sm">Run now</span><span class="dim">⋯</span></div>
     </div>
-    <div class="row" style="margin-top:12px"><span class="btn">+ Add automation</span><span class="muted small">The bot adds its own automations too: they show here.</span></div>
   </div>
-  <div class="bottom"><span style="flex:1"></span><span class="btn pri">Done</span></div>
-</div>
-
-<div class="dlg" style="left:800px;top:40px">
-  <div class="top"><span class="dim">←</span><b style="font-size:15px">New automation</b><span style="margin-left:auto" class="dim">✕</span></div>
-  <div class="body" style="padding-top:6px">
-    <div class="grid2" style="grid-template-columns:1fr 1fr">
-      <div><div class="lbl">Name</div><div class="field">Флаки по пятницам</div></div>
-      <div><div class="lbl">Trigger</div><div class="seg"><span class="on">Schedule</span><span>Event</span><span>Once</span></div></div>
-    </div>
-    <div style="margin-top:10px"><div class="lbl">Prompt</div><div class="field ta" style="min-height:62px">Посмотри упавшие на этой неделе e2e-тесты в acme-api. Если тест флакает — заведи item и предложи исправление.</div></div>
-    <div class="grid2" style="margin-top:10px;grid-template-columns:1.3fr 1fr">
-      <div><div class="lbl">When</div><div class="row"><div class="field grow">Fridays at 16:00 <span class="caret">⌄</span></div><div class="field mono" style="width:120px">0 16 * * 5</div></div></div>
-      <div><div class="lbl">Time zone</div><div class="field">Europe/Moscow <span class="caret">⌄</span></div></div>
-    </div>
-    <div style="margin-top:10px"><div class="lbl">Precheck <span class="dim">— exit 0 with output runs the bot; empty output skips</span></div><div class="field mono">./scripts/flaky.sh --since 7d</div></div>
-    <div class="grid2" style="margin-top:10px">
-      <div><div class="lbl">Runs in</div><div class="seg"><span class="on">New terminal</span><span>Home Chat</span></div></div>
-      <div><div class="lbl">Results to</div><div class="seg"><span class="on">Inbox</span><span>Telegram</span><span>Thread</span><span>None</span></div></div>
-    </div>
-    <div class="grid2" style="margin-top:10px">
-      <div><div class="lbl">Agent</div><div class="field">Bot's agent (codex · gpt-5.5) <span class="caret">⌄</span></div></div>
-      <div><div class="lbl">At the limit</div><div class="seg"><span class="on">Wait for reset</span><span>Skip</span></div></div>
-    </div>
-    <div class="row muted small" style="margin-top:12px">› Advanced: cooldown 60 s · 20 per hour · timeout 30 min · queue · catch up 12 h</div>
-    <div class="small" style="margin-top:8px;color:var(--green)">Test precheck: exit 0 · 3 lines of output → the bot would run</div>
-  </div>
-  <div class="bottom"><span class="btn sm">Test precheck</span><span style="flex:1"></span><span class="btn">Cancel</span><span class="btn pri">Add</span></div>
-</div>
 </section>
 
-<!-- ============ 7. Диалог бота: Memory ============ -->
-<section id="dialog-memory" style="width:800px;height:680px">
-<div class="dim-bg"></div>
-<div class="dlg" style="left:40px;top:40px">
-  <div class="top"><div class="av a1" style="width:28px;height:28px;font-size:14px;border-radius:7px">П</div><b style="font-size:15px">Петрович</b><span style="margin-left:auto" class="dim">✕</span></div>
-  <div class="tabs"><span>Overview</span><span>Automations</span><span class="on">Memory</span><span>Tools</span><span>Channels</span></div>
-  <div class="body" style="padding-top:12px">
-    <div class="row"><span>MEMORY.md</span><span class="muted">5 600 / 6 000 characters · 43 facts</span><span style="flex:1"></span><span class="btn sm">Open</span></div>
-    <div class="bar" style="margin:8px 0 2px;height:5px"><i style="width:93%;background:var(--yellow)"></i></div>
-    <div class="muted small">Over 6 000 only the newest lines reach the session; tidy-up keeps it in budget.</div>
-
-    <div class="h2">Tidy-up</div>
-    <div class="row" style="gap:10px;margin-bottom:10px"><div class="seg"><span class="on">Every night</span><span>Weekly</span><span>Off</span></div><span class="muted small">next 03:17 · last today 03:17 · applied · reviewer: fixed</span><span style="flex:1"></span><span class="btn sm">Tidy now</span></div>
-    <div class="grid2">
-      <div><div class="lbl">Tidy-up agent</div><div class="field">Bot's agent (codex · gpt-5.5) <span class="caret">⌄</span></div></div>
-      <div><div class="lbl">Reviewer</div><div class="field">claude · opus · high <span class="caret">⌄</span></div></div>
+<!-- I.7 -->
+<section id="dialog-channels" class="dialogs">
+  <figure><figcaption><span class="index">1</span><b>Telegram</b> Before connection</figcaption>
+    <div class="dialog"><header data-copy="bot-head" data-tab="Channels"></header>
+      <div class="dialog-body">
+        <div class="row"><b>Telegram</b><button class="end">Connect…</button></div>
+        <div class="group">
+          <div class="check"><i class="done" data-icon="mark"></i><div>Enter the token from @BotFather<small>Paste it in the bot’s terminal. Your input stays hidden.</small></div></div>
+          <div class="check"><i class="done" data-icon="mark"></i><div>Send <code>/start</code> to @PetrovichBot<small>Message received at 10:05.</small></div></div>
+          <div class="check"><i class="dot yellow"></i><div>Confirm your Telegram account<small>Анна · ID 51000042</small></div><button class="primary">This is me</button></div>
+        </div>
+      </div>
     </div>
-
-    <div class="h2">30 days</div>
-    <div class="grid3" style="grid-template-columns:repeat(4,1fr);gap:10px">
-      <div class="card" style="padding:8px 10px"><div class="muted tiny">LINES</div><div style="font-size:16px"><span style="color:var(--green)">+34</span> <span style="color:var(--red)">−21</span></div></div>
-      <div class="card" style="padding:8px 10px"><div class="muted tiny">REVIEWER</div><div style="font-size:12.5px;margin-top:2px"><span style="color:var(--green)">18 keep</span> · <span style="color:var(--yellow)">6 fixed</span> · <span style="color:var(--red)">1 reverted</span></div></div>
-      <div class="card" style="padding:8px 10px"><div class="muted tiny">YOUR UNDO</div><div style="font-size:16px">2</div></div>
-      <div class="card" style="padding:8px 10px"><div class="muted tiny">SIZE</div><svg width="130" height="22" viewBox="0 0 130 22"><polyline fill="none" stroke="#7ec699" stroke-width="1.5" points="0,18 10,17 20,16 30,15 40,15 50,13 60,12 70,12 80,10 90,9 100,8 110,7 120,6 130,5"/><line x1="0" x2="130" y1="3" y2="3" stroke="#5f5f68" stroke-dasharray="2 3"/></svg></div>
+  </figure>
+  <figure><figcaption><span class="index">2</span><b>Telegram</b> Connected</figcaption>
+    <div class="dialog"><header data-copy="bot-head" data-tab="Channels"></header>
+      <div class="dialog-body">
+        <div class="row"><b>Telegram</b><span class="pill done">Connected</span><button class="danger end">Disconnect…</button></div>
+        <div class="group">
+          <div class="row">Bot<span class="muted end">@PetrovichBot</span></div>
+          <div class="row">Owner<span class="muted end">Анна · ID 51000042</span></div>
+          <div class="row">Token<span class="muted end">macOS Keychain</span></div>
+          <div class="row">Night tidy-up summary<i class="switch on end"></i></div>
+        </div>
+      </div>
     </div>
-
-    <div class="h2">History <span class="n">files of the bot</span></div>
-    <div class="list">
-      <div class="it"><span class="dim small" style="width:80px">today 03:18</span><span class="chip y">tidy-up</span><span class="grow ell small">MEMORY.md, memory/archive.md</span><span class="btn sm">Diff</span><span class="btn sm">Undo</span></div>
-      <div class="it"><span class="dim small" style="width:80px">Dec 10 11:50</span><span class="chip b">bot</span><span class="grow ell small">memory/safari.md · run r15</span><span class="btn sm">Diff</span><span class="btn sm">Undo</span></div>
-            <div class="it"><span class="dim small" style="width:80px">Dec 9 03:40</span><span class="chip p">review</span><span class="grow ell small">skills/release-notes/SKILL.md</span><span class="dim small">undone Dec 9</span></div>
-    </div>
-  </div>
-  <div class="bottom"><span style="flex:1"></span><span class="btn pri">Done</span></div>
-</div>
+  </figure>
 </section>
 
-<!-- ============ 8. Создание бота ============ -->
-<section id="new-bot" style="width:1560px;height:680px">
-<div class="dim-bg"></div>
-<div class="dlg" style="left:40px;top:40px">
-  <div class="top"><b style="font-size:15px">New bot</b><span class="muted small">1 of 2 · start from</span><span style="margin-left:auto" class="dim">✕</span></div>
-  <div class="body" style="padding-top:6px">
-    <div class="grid2" style="gap:10px">
-      <div class="tpl"><div class="t">From scratch</div><div class="d">The bot asks what to do, does a first small piece and writes its own SOUL.md.</div><div class="w">no automations</div></div>
-      <div class="tpl sel"><div class="t">pr-review</div><div class="d">Reviews PRs that ask for your review: risky spots and missing tests, with file and line. Writes nothing to GitHub without asking.</div><div class="w">hourly with a gh precheck · needs gh</div></div>
-      <div class="tpl"><div class="t">agent-watch</div><div class="d">When an agent in a task is done: reads the diff, runs the project's checks, says what is ready.</div><div class="w">when an agent is done in chosen spaces</div></div>
-      <div class="tpl"><div class="t">ci-failures</div><div class="d">A failed check in your PRs: flaky or real. For a real one asks whether to start a fix.</div><div class="w">every 30 min with a precheck · needs gh</div></div>
-      <div class="tpl"><div class="t">standup</div><div class="d">What you and your agents did yesterday and what is next: ws status, gh, agent activity.</div><div class="w">weekdays at 09:00</div></div>
-      <div class="tpl"><div class="t">unreviewed-work</div><div class="d">Finished agent work with no review and no PR.</div><div class="w">weekdays at 09:00</div></div>
-      <div class="tpl"><div class="t">workspace-cleanup</div><div class="d">Finished and abandoned ws tasks; removes only what you pick.</div><div class="w">Fridays at 16:00</div></div>
+<!-- I.8 -->
+<section id="new-bot" class="dialogs">
+  <div class="dialog">
+    <header><h1>New bot</h1><small>1 of 2 · Choose a starting point</small><button class="icon" aria-label="Close"><i data-icon="close"></i></button></header>
+    <div class="dialog-body">
+      <div class="templates">
+        <div class="template stack"><b>From scratch</b><p>Start with a purpose or tell the bot what to tackle in your first chat.</p><small>No automations</small></div>
+        <div class="template stack"><b>agent-watch</b><p>Check a finished agent’s changes and run the project’s tests. Report what is ready.</p><small>When an agent finishes in a project · Herdr</small></div>
+        <div class="template stack"><b>pr-review</b><p>Check pull requests where your review was requested. Point out risks and missing tests by file and line.</p><small>Hourly · Signed-in gh</small></div>
+        <div class="template selected stack"><b class="row">standup<i class="end working" data-icon="mark"></i></b><p>Summarize local ws tasks, Git activity and next steps on weekdays at 09:00.</p><small>Weekdays at 09:00 · ws project</small></div>
+      </div>
+      <h2>Requirements for standup</h2>
+      <div class="group"><div class="row"><i class="done" data-icon="mark"></i>ws <small class="end">Installed</small></div>
+        <div class="row"><i class="done" data-icon="mark"></i>Codex<small class="end">Signed in</small></div></div>
+      <small>In Home Chat, the bot will ask which project to use. It will run a trial before turning on the schedule.</small>
     </div>
+    <footer><button class="end">Cancel</button><button class="primary">Next</button></footer>
   </div>
-  <div class="bottom"><span class="muted small">Template automations start turned off: the bot turns them on after the first chat.</span><span style="flex:1"></span><span class="btn">Cancel</span><span class="btn pri">Next</span></div>
-</div>
-
-<div class="dlg" style="left:800px;top:40px">
-  <div class="top"><span class="dim">←</span><b style="font-size:15px">New bot</b><span class="muted small">2 of 2 · pr-review</span><span style="margin-left:auto" class="dim">✕</span></div>
-  <div class="body" style="padding-top:6px">
-    <div class="grid2">
-      <div><div class="lbl">Name</div><div class="field">Ревьюер</div></div>
-      <div><div class="lbl">Folder name</div><div class="field mono">reviewer</div><div class="dim tiny" style="margin-top:3px">a–z, 0–9 and -, up to 20</div></div>
+  <div class="dialog">
+    <header><h1>New bot</h1><small>2 of 2 · standup</small><button class="icon" aria-label="Close"><i data-icon="close"></i></button></header>
+    <div class="dialog-body">
+      <div class="names"><div><span class="label">Name</span><div class="field">Петрович</div></div><div><span class="label">Folder name</span><div class="field path">petrovich<i class="done end" data-icon="mark"></i></div></div></div>
+      <div><span class="label">Purpose · optional</span><div class="field">Собирай утренний обзор работы команды.</div></div>
+      <div class="stack profile" data-copy="profile"></div>
+      <hr><div class="stack profile" data-copy="reviewer"></div>
+      <div class="trust"><b>Trust</b><p>The bot runs with your permissions, without a sandbox or approval prompts. Confirm the agent’s trust and hook dialogs in Home Chat on first use.</p></div>
     </div>
-    <div style="margin-top:10px"><div class="lbl">Purpose <span class="dim">— optional: the bot writes it after the first chat</span></div><div class="field ta ph" style="min-height:46px">Leave empty to let the bot ask</div></div>
-    <div class="grid3" style="margin-top:10px">
-      <div><div class="lbl">Agent</div><div class="field">claude <span class="caret">⌄</span></div></div>
-      <div><div class="lbl">Model</div><div class="field">sonnet <span class="caret">⌄</span></div></div>
-      <div><div class="lbl">Effort</div><div class="field">medium <span class="caret">⌄</span></div></div>
-    </div>
-    <div style="margin-top:10px"><div class="lbl">Memory reviewer <span class="dim">— checks each night's memory edits</span></div><div class="field">claude · sonnet · high <span class="caret">⌄</span></div></div>
-    <div class="h2">Template needs</div>
-    <div class="col small" style="gap:6px">
-      <div class="row"><span style="color:var(--green)">✓</span><span class="mono">gh</span><span class="muted">installed</span></div>
-      <div class="row"><span style="color:var(--red)">✕</span><span class="mono">gh auth status</span><span class="muted">not signed in — run</span><span class="mono">gh auth login</span><span class="muted">or tell the bot in its first chat</span></div>
-    </div>
-    <div class="h2">Trust</div>
-    <div class="muted small" style="line-height:1.5">The bot runs without a sandbox and without permission prompts. On first start confirm the agent's dialogs in the bot's chat once.</div>
+    <footer><button>Back</button><button class="end">Cancel</button><button class="primary">Create and open chat</button></footer>
   </div>
-  <div class="bottom"><span style="flex:1"></span><span class="btn">Back</span><span class="btn pri">Create and open chat</span></div>
-</div>
 </section>
 
-<!-- ============ 9. Диалог бота: Tools и Channels ============ -->
-<section id="dialog-tools-channels" style="width:1560px;height:680px">
-<div class="dim-bg"></div>
-<div class="dlg" style="left:40px;top:40px">
-  <div class="top"><div class="av a1" style="width:28px;height:28px;font-size:14px;border-radius:7px">П</div><b style="font-size:15px">Петрович</b><span style="margin-left:auto" class="dim">✕</span></div>
-  <div class="tabs"><span>Overview</span><span>Automations</span><span>Memory</span><span class="on">Tools</span><span>Channels</span></div>
-  <div class="body" style="padding-top:12px">
-    <div class="muted small" style="margin-bottom:10px">MCP servers of this bot (.mcp.json in its folder). A running Home Chat sees a new server after New chat.</div>
-    <div class="list">
-      <div class="it"><b style="width:90px">linear</b><span class="mono muted grow ell">https://mcp.linear.app/sse</span><span class="chip">url</span><span class="dim">✕</span></div>
-      <div class="it"><b style="width:90px">google</b><span class="mono muted grow ell">npx -y gmail-mcp · GMAIL_TOKEN=••••</span><span class="chip">command</span><span class="dim">✕</span></div>
+<!-- I.9 -->
+<section id="first-run" class="scene">
+  <aside class="side" data-copy="side"></aside>
+  <main class="col grow">
+    <div class="row tabbar"><div class="row" data-copy="tabs"></div><div class="row panel-buttons end" data-copy="navigation"></div></div>
+    <div class="grow" style="display:flex">
+      <div class="terminal grow">
+        <div class="banner" data-copy="terminal-head"></div>
+        <div class="muted"><span class="done">✓</span> Folder trusted<br><span class="done">✓</span> Hooks approved</div>
+        <div class="user">› [herdr-bots job: start · 2026-12-09T09:12:02+03:00 · …]</div>
+        <div><div class="reply">Ran herdr-bots doctor</div><div class="output">└ Daemon connected · Hooks ready · ws installed</div></div>
+        <div class="reply">Привет, я Петрович! По будням в 09:00 буду собирать сводку по локальным<br>задачам, изменениям в Git и связанным делам. В какой папке лежит проект?</div>
+        <div class="user">› ~/work/acme-api</div>
+        <div><div class="reply">Выбрал ~/work/acme-api. Сначала покажу пробный обзор.</div>
+          <div class="output">└ Run now · Precheck passed · acme-api · 2 completed tasks</div></div>
+        <div class="row working"><i class="spin"></i>Working</div>
+        <div class="input"><div class="user">› <i class="cursor"></i></div><div class="status">medium · Dec 9, 09:14</div></div>
+      </div>
+      <aside class="panel empty"><div class="panel-head" data-copy="panel-head"></div><div class="panel-body">
+        <div class="card stack"><div class="row bot-title"><i class="avatar">П</i><b>Петрович</b><span class="pill yellow">Getting started</span><button class="icon">⋯</button></div>
+          <div class="sub">Утренний обзор · Off</div><div class="row"><i class="spin"></i><span class="working">Trial run in progress</span></div></div>
+      </div></aside>
     </div>
-    <div class="h2">Add a server</div>
-    <div class="grid2" style="grid-template-columns:1fr 2fr">
-      <div><div class="lbl">Name</div><div class="field">sentry</div></div>
-      <div><div class="lbl">Kind</div><div class="seg"><span>URL</span><span class="on">Command</span></div></div>
-    </div>
-    <div style="margin-top:10px"><div class="lbl">Command and arguments</div><div class="field mono">npx -y @sentry/mcp-server</div></div>
-    <div style="margin-top:10px"><div class="lbl">Environment <span class="dim">— stored in .mcp.json with mode 0600</span></div>
-      <div class="row"><div class="field mono" style="width:180px">SENTRY_TOKEN</div><div class="field mono grow">••••••••••••</div><span class="btn sm">+</span></div></div>
-    <div class="row" style="margin-top:12px"><span class="btn pri sm">Add server</span></div>
-  </div>
-  <div class="bottom"><span style="flex:1"></span><span class="btn pri">Done</span></div>
-</div>
-
-<div class="dlg" style="left:800px;top:40px">
-  <div class="top"><div class="av a1" style="width:28px;height:28px;font-size:14px;border-radius:7px">П</div><b style="font-size:15px">Петрович</b><span style="margin-left:auto" class="dim">✕</span></div>
-  <div class="tabs"><span>Overview</span><span>Automations</span><span>Memory</span><span>Tools</span><span class="on">Channels</span></div>
-  <div class="body" style="padding-top:12px">
-    <div class="row" style="margin-bottom:10px"><b>Telegram</b><span class="chip g">connected · ok</span><span style="flex:1"></span><span class="btn sm dan">Disconnect…</span></div>
-    <div class="kv" style="margin-bottom:14px">
-      <span class="k">Bot</span><span>@acme_petrovich_bot</span>
-      <span class="k">Owner</span><span>you · id 51••••42 <span class="lnk small">change</span></span>
-      <span class="k">Token</span><span class="muted">in Keychain: herdr-bots/petrovich</span>
-    </div>
-    <div class="col" style="gap:9px">
-      <div class="row"><span class="cb on">✓</span><span>Questions (needs you) with buttons</span></div>
-      <div class="row"><span class="cb on">✓</span><span>Night tidy-up summary</span></div>
-      <div class="row"><span class="cb"></span><span>Any Herdr agent became blocked</span><span class="muted small">metadata only, no screen text</span></div>
-    </div>
-    <div class="sep" style="margin:16px 0"></div>
-    <div class="b" style="margin-bottom:8px">Connect another time</div>
-    <div class="col small muted" style="gap:6px;line-height:1.5">
-      <div class="row"><span class="num">1</span>Create a bot in @BotFather and copy its token.</div>
-      <div class="row"><span class="num">2</span><div class="field mono grow" style="height:24px">Paste the token</div><span class="btn sm">Check</span></div>
-      <div class="row"><span class="num">3</span>Send /start to the bot from your phone, then press “This is me” in the inbox.</div>
-    </div>
-    <div class="sep" style="margin:16px 0"></div>
-    <div class="row muted"><b style="color:var(--text)">GitHub</b><span class="small">uses gh · results go to the inbox; “Thread” in an automation posts a comment</span></div>
-  </div>
-  <div class="bottom"><span style="flex:1"></span><span class="btn pri">Done</span></div>
-</div>
+  </main>
 </section>
 
 <script>
-const id = decodeURIComponent(location.hash.slice(1)) || "window";
-const s = document.getElementById(id);
-if (s) s.classList.add("on");
-else document.querySelectorAll("section").forEach((x) => { x.classList.add("on"); x.style.marginBottom = "24px"; });
+function fill(root) {
+  for (const slot of root.querySelectorAll("[data-copy]")) {
+    const content = document.getElementById(slot.dataset.copy).content.cloneNode(true);
+    fill(content);
+    slot.append(content);
+  }
+}
+fill(document);
+for (const el of document.querySelectorAll("[data-icon]"))
+  el.innerHTML = '<svg viewBox="0 0 24 24"><use href="#' + el.dataset.icon + '"/></svg>';
+for (const head of document.querySelectorAll("[data-tab]"))
+  for (const tab of head.querySelectorAll(".tabs span")) tab.classList.toggle("picked", tab.textContent === head.dataset.tab);
+const current = document.getElementById(location.hash.slice(1) || "window");
+for (const page of document.querySelectorAll("section")) page.classList.toggle("on", !current || page === current);
 </script>
 </body>
 </html>

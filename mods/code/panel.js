@@ -4,7 +4,7 @@
 // References and of several definitions). It follows the shown space.
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, v_virtual_list } from "gpui-base";
-import { theme, focused, shared, checking, layout } from "herdr";
+import { theme, focused, shared, setShared, checking, layout } from "herdr";
 import { Explorer } from "./explorer.js";
 import { LspClient } from "./lsp.js";
 import { Replies } from "./dialogs.js";
@@ -47,7 +47,11 @@ export class Panel {
     this.tab = localStorage.getItem("tab") ?? "files";
     this.explorer = new Explorer(this);
     this.search = { query: InputState.new({ placeholder: "Search" }), include: InputState.new({ placeholder: "files to include, such as src/**" }), exclude: InputState.new({ placeholder: "files to exclude" }), caseSensitive: false, wholeWord: false, regex: false, filters: false, result: null, running: false, waiting: false, collapsed: new Set() };
-    for (const input of [this.search.query, this.search.include, this.search.exclude]) {
+    // Keep bot selections and their undo history out of the input used on other machines.
+    this.query = this.search.query;
+    this.botQuery = InputState.new({ placeholder: "Search" });
+    this.inputs = [this.query, this.botQuery, this.search.include, this.search.exclude];
+    for (const input of this.inputs) {
       input.on("change", (_e, cx) => this.scheduleSearch(cx));
       input.on("submit", (_e, cx) => { this.runSearch(cx); cx.notify(); });
     }
@@ -134,12 +138,16 @@ export class Panel {
     const req = /** @type {any} */ (shared(PANEL));
     if (!req || req.stamp === this.lastPanel) return;
     this.lastPanel = req.stamp;
+    if (req.bot) setShared(PANEL, null);
     this.setTab(req.tab);
     if (req.tab === "search") {
-      if (req.query) this.search.query.set_value(req.query);
+      if (req.bot || req.query) {
+        this.search.query = req.bot ? this.botQuery : this.query;
+        this.search.query.set_value(req.query);
+      }
       if (req.include !== undefined) { this.search.include.set_value(req.include); this.search.filters = true; }
+      if (req.bot || this.search.query.value()) this.runSearch(cx);
       this.search.query.focus();
-      if (this.search.query.value()) this.runSearch(cx);
     } else if (req.tab === "references") {
       this.references = { title: req.title, symbol: req.symbol, space: req.space, machine: req.machine, root: req.root, locations: req.locations, collapsed: new Set() };
     } else if (req.tab === "files" && req.reveal) {
@@ -161,6 +169,11 @@ export class Panel {
 
   runSearch(cx) {
     const s = this.search, ws = this.explorer.ws;
+    if (ws?.machine && s.query === this.botQuery) {
+      this.botQuery.set_value("");
+      s.query = this.query;
+      s.query.set_value("");
+    }
     const query = s.query.value();
     const gen = (this.searchGen = (this.searchGen ?? 0) + 1);
     s.waiting = Boolean(query && !ws); // the workspace is being worked out: render runs it then
@@ -326,10 +339,10 @@ export class Panel {
     this.follow(cx);
     this.inUse(cx);
     this.applyRequest(cx);
-    if (this.search.waiting && this.explorer.ws) this.runSearch(cx);
+    const ws = this.explorer.ws;
+    if (ws && (this.search.waiting || ws.machine && this.search.query === this.botQuery)) this.runSearch(cx);
     const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
     // The badge counts the errors of the workspace shown, as the list does.
-    const ws = this.explorer.ws;
     const problems = [...this.diagnosticsOf(ws)].filter(([path]) => ws && relative(ws.root, path) !== null)
       .reduce((n, [, l]) => n + diagnosticCounts(l).errors, 0);
     const tabs = TABS.filter(([id]) => id !== "references" || this.references);
@@ -349,8 +362,9 @@ export class Panel {
   }
 
   close() {
+    this.explorer.stopFollowing();
     for (const client of this.clients.values()) client.dispose();
-    for (const input of [this.search.query, this.search.include, this.search.exclude]) input.release();
+    for (const input of this.inputs) input.release();
   }
 }
 

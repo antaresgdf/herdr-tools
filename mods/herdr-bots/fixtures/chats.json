@@ -1,0 +1,71 @@
+{
+  "sessions": [
+    {
+      "session": "aaaf3805-42ee-455d-83b2-20580f20df78",
+      "terminal": "t1",
+      "at": "2026-12-12T11:51:00+03:00"
+    },
+    {
+      "session": "c875b672-bb3b-4d62-ab4f-617ea4994cc8",
+      "at": "2026-12-10T14:30:00+03:00"
+    }
+  ],
+  "runs": [
+    {
+      "id": "r_4a03ce2c15ff6537cd84aa62cfbd4181fa09ce3c0ef4d3060fac6037ea8944a9",
+      "number": 18,
+      "startedAt": "2026-12-12T11:54:00+03:00",
+      "automationName": "Проверка агента",
+      "bot": "41620000-d23b-4a36-a629-d7fce83501b7",
+      "createdAt": "2026-12-12T11:53:59+03:00",
+      "terminal": "t2",
+      "status": "running"
+    },
+    {
+      "bot": "41620000-d23b-4a36-a629-d7fce83501b7",
+      "automation": "a_AF3WTZAVMAPOZ3KVUL527OYAFP",
+      "automationName": "Утренний обзор",
+      "id": "r_76fbb0000c5f753ecdbe6fa924ca9e0d41dd6516f9ee05466ad58bc6cc02cdef",
+      "createdAt": "2026-12-12T09:00:00+03:00",
+      "status": "done",
+      "number": 17,
+      "terminal": "t17",
+      "session": "83e8968b-b3ab-4441-bfe9-2934e0e9cabc",
+      "startedAt": "2026-12-12T09:00:02+03:00",
+      "endedAt": "2026-12-12T09:02:06+03:00"
+    },
+    {
+      "id": "r_8935abbb621edb8a6b06e62956f877ad6ad34d8e80072d0bbd854b0abc4d2a86",
+      "bot": "41620000-d23b-4a36-a629-d7fce83501b7",
+      "number": 16,
+      "terminal": "t16",
+      "status": "timeout",
+      "automationName": "Проверка агента",
+      "createdAt": "2026-12-11T18:11:59+03:00",
+      "startedAt": "2026-12-11T18:12:00+03:00",
+      "endedAt": "2026-12-11T18:42:00+03:00"
+    },
+    {
+      "bot": "41620000-d23b-4a36-a629-d7fce83501b7",
+      "automation": "a_AF3WTZAVMAPOZ3KVUL527OYAFP",
+      "automationName": "Утренний обзор",
+      "id": "r_1d9283d848ea941ace1fe0d2378ef8b70056a0d4d1648b95a322d90163e78285",
+      "createdAt": "2026-12-03T09:00:00+03:00",
+      "number": 4,
+      "status": "deferred_limit",
+      "resumeAt": "2026-12-12T15:00:00+03:00"
+    },
+    {
+      "bot": "41620000-d23b-4a36-a629-d7fce83501b7",
+      "automation": "a_AF3WTZAVMAPOZ3KVUL527OYAFP",
+      "automationName": "Утренний обзор",
+      "id": "r_a7937b64b8caa58f03721bb6bacf5c78cb235febe0e70b1b84cd99541461a08e",
+      "createdAt": "2026-12-02T09:00:00+03:00",
+      "number": 3,
+      "status": "waiting_limit",
+      "resumeAt": "2026-12-12T17:00:00+03:00",
+      "terminal": "t8",
+      "startedAt": "2026-12-02T09:00:02+03:00"
+    }
+  ]
+}

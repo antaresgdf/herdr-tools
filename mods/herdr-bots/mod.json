@@ -1,0 +1,10 @@
+{
+  "place": "none",
+  "title": "Bots",
+  "palette": [
+    { "title": "Bots: Show panel", "command": "herdr-bots.panel" },
+    { "title": "Bots: New bot…", "command": "herdr-bots.new" },
+    { "title": "Bots: Inbox", "command": "herdr-bots.inbox" },
+    { "title": "Bots: Open chat…", "command": "herdr-bots.chat" }
+  ]
+}

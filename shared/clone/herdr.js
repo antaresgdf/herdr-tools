@@ -1,8 +1,8 @@
-// The "herdr" module as a clone of a shipped mod sees it. The clone's code is
-// the shipped code, unchanged except that it imports this file. Here:
+// The Herdr API for clones and forks of shipped mods.
 //   - knownAgents() leaves out agents turned off in Agents settings and puts
 //     the default agent first (catalog.js);
 //   - overlays of cloned mods open their clones (clones.js, written by vendor.mjs);
+//   - space and tab navigation first leaves the bot area;
 //   - the shipped mod's own shared keys move to the clone's (clonekit.js), and
 //     cached agent lists leave out agents turned off since they were cached.
 // Everything else is Herdr's own.
@@ -11,8 +11,17 @@ import * as herdr from "herdr";
 import { DEFAULT, DISABLED, visibleAgents, visibleCache } from "./catalog.js";
 import { redirectSpec, renameKey } from "./clonekit.js";
 import clones from "./clones.js";
+// @ts-ignore: navigation.js is beside this file in each clone.
+import { onMain } from "./navigation.js";
 
 export * from "herdr";
+
+export function run(name, args = {}) {
+  if (["tab.select", "tab.prev", "tab.next", "tab.new", "space.select", "space.new", "pane.focus"].includes(name)) {
+    return onMain([name, args]);
+  }
+  return herdr.run(name, args);
+}
 
 export async function knownAgents(options) {
   return visibleAgents(await herdr.knownAgents(options), herdr.shared(DISABLED), herdr.shared(DEFAULT));

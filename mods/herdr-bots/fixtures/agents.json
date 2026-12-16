@@ -1,0 +1,28 @@
+[
+  {
+    "key": "claude", "name": "Claude Code", "program": "claude", "app": "claude-code",
+    "roles": ["bot", "worker", "writer", "reviewer", "task", "commit"],
+    "unavailable": {}, "modelFlags": true, "hasLimits": true, "autoContinue": true
+  },
+  {
+    "key": "codex", "name": "Codex", "program": "codex", "app": "codex",
+    "roles": ["bot", "worker", "writer", "reviewer", "task", "commit"],
+    "unavailable": {}, "modelFlags": true, "hasLimits": true, "autoContinue": true
+  },
+  {
+    "key": "pi", "name": "Pi", "program": "pi", "app": "pi",
+    "roles": ["worker", "writer", "reviewer", "task", "commit"],
+    "unavailable": {"bot": "Bot chat is not available for this agent yet."}, "modelFlags": true, "hasLimits": false, "autoContinue": false
+  },
+  {
+    "key": "nova", "name": "Nova", "program": "nova-cli", "app": "nova-hc",
+    "roles": ["reviewer", "task"],
+    "unavailable": {
+      "bot": "Bot chat is not available for this agent yet.",
+      "worker": "Choose another -agent to start a worker.",
+      "writer": "This agent can’t update memory in the background.",
+      "commit": "Choose a separate Commit agent in the project’s Agents settings."
+    },
+    "modelFlags": false, "hasLimits": false, "autoContinue": false
+  }
+]

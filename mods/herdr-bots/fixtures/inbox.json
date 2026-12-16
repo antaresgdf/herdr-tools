@@ -1,0 +1,52 @@
+[
+  {
+    "id": "r_76fbb0000c5f753ecdbe6fa924ca9e0d41dd6516f9ee05466ad58bc6cc02cdef",
+    "bot": "41620000-d23b-4a36-a629-d7fce83501b7",
+    "at": "2026-12-12T09:02:06+03:00",
+    "kind": "result",
+    "title": "Утренний обзор",
+    "preview": "Вчера слили PR #1285. Без ревью и PR остались тесты импорта. Сегодня жду CI в PR #1290.",
+    "run": "r_76fbb0000c5f753ecdbe6fa924ca9e0d41dd6516f9ee05466ad58bc6cc02cdef",
+    "read": false
+  },
+  {
+    "id": "r_8935abbb621edb8a6b06e62956f877ad6ad34d8e80072d0bbd854b0abc4d2a86",
+    "bot": "41620000-d23b-4a36-a629-d7fce83501b7",
+    "at": "2026-12-11T18:42:00+03:00",
+    "kind": "error",
+    "title": "Проверка агента",
+    "preview": "timeout",
+    "run": "r_8935abbb621edb8a6b06e62956f877ad6ad34d8e80072d0bbd854b0abc4d2a86",
+    "read": true
+  },
+  {
+    "id": "r_51974b1568054eecd1f55b34bd8cd22033974aba449485eccd6f1b97f18bb995",
+    "bot": "41620000-d23b-4a36-a629-d7fce83501b6",
+    "at": "2026-12-12T10:50:00+03:00",
+    "kind": "error",
+    "title": "Проверка тестов",
+    "preview": "hook_missing",
+    "run": "r_51974b1568054eecd1f55b34bd8cd22033974aba449485eccd6f1b97f18bb995",
+    "read": false
+  },
+  {
+    "id": "r_44ce7f4ce848864f3f98e16af5365ebf2a6133326de3287255382eda1a2f310b",
+    "bot": "41620000-d23b-4a36-a629-d7fce83501b4",
+    "at": "2026-12-12T08:30:00+03:00",
+    "kind": "result",
+    "title": "PR review",
+    "preview": "Проверил изменения. Замечаний нет.",
+    "run": "r_44ce7f4ce848864f3f98e16af5365ebf2a6133326de3287255382eda1a2f310b",
+    "read": false
+  },
+  {
+    "id": "r_5cf7acf34bc0cdf2f9189402c1cf7297b27c921d988fbcf3532456623a7219cd",
+    "bot": "41620000-d23b-4a36-a629-d7fce83501b7",
+    "at": "2026-12-11T03:04:00+03:00",
+    "kind": "tidy",
+    "title": "Tidy-up",
+    "run": "r_5cf7acf34bc0cdf2f9189402c1cf7297b27c921d988fbcf3532456623a7219cd",
+    "read": false,
+    "preview": "Вынес детали тестов в отдельную тему."
+  }
+]

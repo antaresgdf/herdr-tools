@@ -1,0 +1,16 @@
+{
+  "place": "none",
+  "title": "Sheet tabs",
+  "cloned_from": {
+    "name": "sheet-tabs",
+    "version": "0.1.21",
+    "files": {
+      "foot-left.svg": "5817a9fa52daf98b",
+      "foot-right.svg": "c2a440c95cfa7bea",
+      "main.js": "83759995f91107bf",
+      "mod.json": "9e09d5ce742a7439",
+      "preview.svg": "453d5ec32c214da1",
+      "sidebar.js": "b919a71e3a9eccdf"
+    }
+  }
+}

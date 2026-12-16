@@ -1,0 +1,81 @@
+{
+  "n": 41,
+  "bot": "41620000-d23b-4a36-a629-d7fce83501b7",
+  "title": "Выпустить acme-api",
+  "description": "Проверки прошли. В 15:00 начнётся окно обслуживания.",
+  "doneMeans": "Версия доступна, проверка после выпуска прошла.",
+  "createdAt": "2026-12-12T11:51:00+03:00",
+  "chat": {
+    "conversation": "aaaf3805-42ee-455d-83b2-20580f20df78",
+    "session": "", "terminal": ""
+  },
+  "status": "needs_you",
+  "updatedAt": "2026-12-12T11:57:00+03:00",
+  "ask": {
+    "question": "Когда начать выпуск?",
+    "options": [
+      "В 15:00",
+      "Завтра"
+    ],
+    "recommended": "В 15:00",
+    "askedAt": "2026-12-12T11:57:00+03:00"
+  },
+  "links": [
+    {
+      "kind": "pr",
+      "ref": "acme/api#87"
+    },
+    {
+      "kind": "file",
+      "ref": "/work/acme-api/report.md"
+    }
+  ],
+  "events": [
+    {
+      "at": "2026-12-12T11:51:00+03:00",
+      "by": "bot",
+      "kind": "add",
+      "text": "Выпустить acme-api"
+    },
+    {
+      "at": "2026-12-12T11:52:00+03:00",
+      "by": "bot",
+      "kind": "link",
+      "text": "pr acme/api#87"
+    },
+    {
+      "at": "2026-12-12T11:53:00+03:00",
+      "by": "bot",
+      "kind": "link",
+      "text": "file /work/acme-api/report.md"
+    },
+    {
+      "at": "2026-12-12T11:54:00+03:00",
+      "by": "bot",
+      "kind": "working",
+      "text": "Проверяю сборку"
+    },
+    {
+      "at": "2026-12-12T11:55:00+03:00",
+      "by": "owner",
+      "kind": "comment",
+      "text": "Покажи результат проверки",
+      "run": "r_4a03ce2c15ff6537cd84aa62cfbd4181fa09ce3c0ef4d3060fac6037ea8944a9"
+    },
+    {
+      "at": "2026-12-12T11:56:00+03:00",
+      "by": "bot",
+      "kind": "comment",
+      "text": "Сборка прошла",
+      "files": [
+        "/work/acme-api/report.md"
+      ]
+    },
+    {
+      "at": "2026-12-12T11:57:00+03:00",
+      "by": "bot",
+      "kind": "needs_you",
+      "text": "Когда начать выпуск?"
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "name": "Standup",
+  "description": "Choose a ws project in chat. Get a weekday summary at 9 AM local time.",
+  "requirements": [
+    { "name": "ws", "check": "ws version", "hint": "Add ws to your PATH." }
+  ],
+  "questions": "which ws project to summarize. Set the shell variable project to its absolute path, preserving spaces and quotes",
+  "rule": "a_standup",
+  "filter": "-precheck \"tasks=\\$(ws -C '$(printf %s \"$project\" | sed \"s/'/'\\\\\\\\''/g\")' ls -json)\"'; rc=$?; [ \"$rc\" -eq 0 ] && [ \"$tasks\" = \"[]\" ] && exit 0; printf \"%s\\n\" \"$tasks\"; exit \"$rc\"'"
+}

@@ -1,0 +1,40 @@
+{
+  "chat": {
+    "bot": "41620000-d23b-4a36-a629-d7fce83501b7",
+    "conversation": "main"
+  },
+  "page": {
+    "events": [
+      {
+        "event": {
+          "agent": "codex",
+          "at": "2026-12-15T07:00:00Z",
+          "attempt": 1,
+          "author": "owner",
+          "bot": "41620000-d23b-4a36-a629-d7fce83501b7",
+          "conversation": "main",
+          "event": "message",
+          "messageId": "key",
+          "number": 1,
+          "origin": "owner",
+          "run": "r_6663cf7a1044304fc7ed8ddd3c2825e79f353375460ad884f5367789d669ce9d",
+          "text": "Hello",
+          "via": "panel"
+        },
+        "next": "eyJCb3QiOiI0MTYyMDAwMC1kMjNiLTRhMzYtYTYyOS1kN2ZjZTgzNTAxYjciLCJDb252ZXJzYXRpb24iOiJtYWluIiwiZmlsZSI6IjIwMjYtMTItMTUuanNvbmwiLCJvZmZzZXQiOjQzOCwiUGFydCI6MH0",
+        "pos": "eyJCb3QiOiI0MTYyMDAwMC1kMjNiLTRhMzYtYTYyOS1kN2ZjZTgzNTAxYjciLCJDb252ZXJzYXRpb24iOiJtYWluIiwiZmlsZSI6IjIwMjYtMTItMTUuanNvbmwiLCJvZmZzZXQiOjEyOCwiUGFydCI6MH0"
+      }
+    ],
+    "first": "eyJCb3QiOiI0MTYyMDAwMC1kMjNiLTRhMzYtYTYyOS1kN2ZjZTgzNTAxYjciLCJDb252ZXJzYXRpb24iOiJtYWluIiwiZmlsZSI6IjIwMjYtMTItMTUuanNvbmwiLCJvZmZzZXQiOjEyOCwiUGFydCI6MH0",
+    "hasMore": false,
+    "hasOlder": true,
+    "historyTruncated": false,
+    "next": "eyJCb3QiOiI0MTYyMDAwMC1kMjNiLTRhMzYtYTYyOS1kN2ZjZTgzNTAxYjciLCJDb252ZXJzYXRpb24iOiJtYWluIiwiZmlsZSI6IjIwMjYtMTItMTUuanNvbmwiLCJvZmZzZXQiOjQzOCwiUGFydCI6MH0",
+    "through": "eyJCb3QiOiI0MTYyMDAwMC1kMjNiLTRhMzYtYTYyOS1kN2ZjZTgzNTAxYjciLCJDb252ZXJzYXRpb24iOiJtYWluIiwiZmlsZSI6IjIwMjYtMTItMTUuanNvbmwiLCJvZmZzZXQiOjQzOCwiUGFydCI6MH0"
+  },
+  "send": {
+    "conversation": "main",
+    "id": "r_6663cf7a1044304fc7ed8ddd3c2825e79f353375460ad884f5367789d669ce9d",
+    "messageId": "key"
+  }
+}

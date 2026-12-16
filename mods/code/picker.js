@@ -136,7 +136,7 @@ export class Picker {
       openFile({ space: p.space, root: p.root, machine: p.machine, path: `${p.root}/${item.rel}`, line: item.line, column: item.column });
     } else if (item.key === "line") {
       if (!item.line || !p.path) return;
-      postRequest({ pane: p.pane, line: item.line, column: item.column });
+      postRequest({ pane: p.pane, path: p.path, machine: p.machine, line: item.line, column: item.column });
     } else if (item.symbol) {
       const s = item.symbol;
       openFile({ space: p.space, root: p.root, machine: p.machine, path: s.path, line: s.selectionRange.start.line + 1, column: s.selectionRange.start.character + 1 });
@@ -192,6 +192,7 @@ export class Picker {
       .child(this.items.length
         ? fill(v_virtual_list("picker-list", this.items.length, ROW, (i) => this.items[i].key, (range) => this.items.slice(range.start, range.end).map((it, k) => row(it, range.start + k)))
           .track_scroll(this.scroll).on_item_click((key, cx) => this.choose(this.items.findIndex((it) => it.key === key), cx)), "picker-list")
+          .flex_initial().h(this.items.length * ROW)
         : div().flex_1().p(16).text_color(t.dim).child(empty === null ? spinner(t, 14) : empty));
   }
 }

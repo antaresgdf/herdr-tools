@@ -14,7 +14,7 @@ signed in to GitHub. `make lint` type-checks the mods against the installed Herd
 
 ```
 layouts/herdr-ws.json   layout "Herdr + ws": puts the mods below into one window
-keys.json               editor keys: the agent merges them into Herdr's keys.json
+keys.json               editor, global and layout keys (merge into Herdr's keys.json)
 RECIPE.md, preview.png  Herdr gallery entry: description for the agent and a window snapshot
 LICENSE                 MIT
 mods/
@@ -22,7 +22,8 @@ mods/
   ws-git/               ws projects (mono- and multi-repo), Repos panel       docs/ws-git.md
   sheet-side-ws/        fork of the shipped sheet-side: spaces by ws project  docs/sidebar.md
   herdr-agents/         Agents settings, limits, activity                     docs/agents.md
-  sheet-tabs-ws/        clone of the shipped sheet-tabs                       docs/agents.md#clones-of-shipped-mods
+  herdr-bots/           Bots panel, tabs, dialogs and notifications           docs/bots.md
+  sheet-tabs-ws/        fork of the shipped sheet-tabs                        docs/agents.md#clones-of-shipped-mods
   new-menu-ws/          fork of the shipped new-menu (the "+" menu)           docs/agents.md#clones-of-shipped-mods
 shared/                 modules several mods use; tools/sync-shared.mjs writes their copies into mods/
   contracts.js          names of mods, layout blocks and shared keys the mods rely on in each other
@@ -30,7 +31,7 @@ shared/                 modules several mods use; tools/sync-shared.mjs writes t
   release.js            the release the mods install: version, GitHub address, SHA-256 of its SHA256SUMS (written by make release)
   bootstrap.js          the release install script: the mods run it, and so does make install
 upstream/               snapshots of the shipped mods the forks branched from
-ws/                     Go: ws, herdr-agents, herdr-tools (installer), herdr-git (bin/git on macOS)   ws/README.md
+ws/                     Go: ws, herdr-agents, herdr-bots, herdr-tools (installer), herdr-git (bin/git on macOS)   ws/README.md
 lspd/                   language-server daemon and its packages (packages/)                          lspd/README.md
 tools/                  dist.mjs (build), release.mjs (pin and publish), bootstrap.mjs (install dist/),
                         vendor.mjs (clones), sync-shared.mjs, deps.json (rg, Node, macOS git with SHA-256)
@@ -44,6 +45,8 @@ Edit a shared module in `shared/`, then run `make sync-shared`. A copy in `mods/
 ```sh
 make lint            # shared/ copies, node --check, tsc against the installed Herdr's API, sh -n of the install script, gofmt and go vet
 make test            # node --test, go test -race, lspd tests
+make check-bots      # bot integration tests with a private hc core, temporary HOME and fake agents
+make eval-bots       # live memory prompt checks with Codex by default, or make eval-bots AGENT=claude
 make install         # this computer's release into dist/ and its install by the same script the mods use
 make herdr           # this checkout's mods and layout into Herdr's home, over the old ones (development)
 make check           # lint, test, install, herdr, check-upstream, herdr-app check of each mod, herdr-tools doctor
@@ -55,9 +58,19 @@ make sync-upstream   # after a Herdr update: clones again, forks by three-way me
 
 Run `make lint` before `make test`. A fix or a change in behavior comes with a test that shows it.
 
+Run the two bot targets separately from the repository root. `make check-bots` needs Python 3.9+
+and `hc` (tested with 0.1.23). After changing a tidy-up prompt or model, run `make eval-bots` with
+the chosen agent signed in. Both passes work on test copies with real tools and count against your
+plan. The test prints the path to the diffs. Review both passes.
+
 Where to look first:
 
 - `ws` commands: `ws/cmd/ws`, `ws/internal/*`; see [ws/README.md](ws/README.md#development).
+- For [Bots](docs/bots.md), start in `ws/cmd/herdr-bots`. Under `ws/internal/`, `daemon` schedules work
+  with `automation`, `schedule` and `botrun`. `hcx` and `source/herdr` handle terminals and events.
+  `bot`, `botjournal`, `bothist` and `botitem` manage homes, conversations, file history and items.
+  `botrun/records` handles run and Inbox files. `agent` runs both passes for `tidyup`.
+  `botevals` checks the prompts with live models.
 - Logic of the mods without a `herdr` import lives in plain modules with `node --test` tests next to them
   (for example `mods/sheet-side-ws/group.js`, `shared/catalog.js`).
 - A new language server: [lspd/README.md](lspd/README.md#a-new-server).
@@ -65,8 +78,10 @@ Where to look first:
 
 ## The API between the mods and the CLIs
 
-`API` in `ws/internal/version` and in `shared/tools.js`: raise both together on any change to commands or JSON
-that an old mod would read wrong. A mod that finds a CLI with another API installs the release it names.
+Raise `API` in `ws/internal/version` and `shared/tools.js` together whenever a release's mods require
+new CLI commands or flags, or an older mod would misread a command or its JSON. A mod that finds a CLI
+with another API installs the release it names. Keep `mods/herdr-bots/fixtures/` in sync with the Go
+command tests and the mod.
 
 ## Documentation
 

@@ -11,7 +11,7 @@ import (
 
 // Release is release.json at the top of a release folder:
 //
-//	release.json, bin/ (ws, herdr-agents, herdr-tools, rg; git on macOS),
+//	release.json, bin/ (ws, herdr-agents, herdr-bots, herdr-tools, rg; git on macOS),
 //	lspd/ (the daemon), git/ (macOS: the git bin/git runs)
 type Release struct {
 	Version string   `json:"version"`

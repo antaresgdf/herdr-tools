@@ -15,4 +15,5 @@ test:
 build:
 	go build -o bin/ws ./cmd/ws
 	go build -o bin/herdr-agents ./cmd/herdr-agents
+	go build -o bin/herdr-bots ./cmd/herdr-bots
 	go build -o bin/herdr-tools ./cmd/herdr-tools

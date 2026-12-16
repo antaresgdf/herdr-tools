@@ -9,8 +9,8 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 Окружение для [Herdr](https://herdr.dev), в котором удобно работать над кодом с агентами: задачи сразу
-в нескольких репозиториях, редактор кода, git-панель, сайдбар с группировкой по проектам, настройки агентов и
-лимиты планов. Репозиторий — запись галереи Herdr: он устроен как домашняя папка Herdr (`layouts/`, `mods/`,
+в нескольких репозиториях, редактор кода, git-панель, сайдбар с группировкой по проектам, настройки агентов,
+лимиты планов и [боты](docs/bots.ru.md). Репозиторий — запись галереи Herdr, устроенная как домашняя папка Herdr (`layouts/`, `mods/`,
 `keys.json`, `RECIPE.md`, `preview.png`).
 
 ![herdr-tools](preview.png)
@@ -94,6 +94,17 @@ Fetch, Pull и Push работают сразу во всех репозитор
 
 Перед запуском ещё одного агента видно, сколько осталось от плана. Подробно: [docs/agents.ru.md](docs/agents.ru.md).
 
+### Боты
+
+Откройте **Bots** рядом с **Files** и **Repos**, чтобы у Claude Code, Codex или Pi появились постоянный
+Home Chat, память и навыки на этом компьютере. Поручите боту присылать отчёт по расписанию, реагировать
+на события Herdr или следить за пул-реквестом. Отвечайте на вопросы в **Needs you**, проверяйте
+результаты и ночные правки памяти в **Inbox**.
+Начните с [шаблона](docs/bots.ru.md#шаблоны), поручите работу с кодом [воркерам](docs/bots.ru.md#воркеры) или подключите [личный чат Telegram](docs/bots.ru.md#telegram).
+
+**Боты работают с вашими правами, без песочницы и подтверждения каждого действия.** Перед созданием
+бота прочитайте [о доверии и первом запуске](docs/bots.ru.md#прежде-чем-начать).
+
 ### Ставится сам, с проверкой
 
 При первом запуске моды ставят нужные CLI из закреплённого релиза на GitHub и сверяют его по SHA-256.
@@ -126,11 +137,11 @@ Read ~/.config/herdr-app/AGENTS.md, then add this layout: herdr.dev/layouts/anta
 Пока записи нет в галерее, вместо адреса herdr.dev подойдёт `github.com/antaresgdf/herdr-tools`.
 
 Агент действует по правилам галереи Herdr. Он читает файлы и предупреждает, что моды ходят в сеть и запускают
-программы. Потом копирует в `~/.config/herdr-app/` layout `herdr-ws` и шесть модов из `mods/`, проверяет их
+программы. Потом копирует в `~/.config/herdr-app/` layout `herdr-ws` и семь модов из `mods/`, проверяет их
 (`herdr-app check`) и включает layout. Ваш прежний layout остаётся: `ctrl-shift-l` переключает обратно.
 
-Клавиши редактора лежат в `keys.json` в корне. Если агент не объединил их с вашими, попросите:
-«merge keys.json from that repository into mine». Занятые вами клавиши он без вашего ответа не заменяет.
+Клавиши редактора и layout лежат в [keys.json](keys.json). Если агент не объединил их с вашими,
+попросите его «merge keys.json from that repository into mine». Занятые вами клавиши он без вашего ответа не заменяет.
 
 Дальше моды ставят программы сами. При первом запуске они находят, что CLI нет, и скачивают релиз из
 [GitHub Releases](https://github.com/antaresgdf/herdr-tools/releases) — тот, что записан в `release.js` модов. Скачанный
@@ -138,16 +149,17 @@ Read ~/.config/herdr-app/AGENTS.md, then add this layout: herdr.dev/layouts/anta
 программы, которые названы в прочитанных агентом файлах. О ходе установки говорят уведомления Herdr.
 
 Если установка добавила `~/.local/bin` в `PATH`, уведомление предложит перезапустить Herdr (кнопка в уведомлении):
-Herdr читает `PATH` login shell при запуске, и без перезапуска его агенты и терминалы не видят `ws` и `git`.
+Herdr читает `PATH` login shell при запуске, и без перезапуска его агенты и терминалы не видят `ws`, `herdr-bots` и `git`.
 
 ### Что ставится
 
 | Куда | Что |
 |---|---|
-| `${XDG_DATA_HOME:-~/.local/share}/herdr-tools/versions/<версия>/` | релиз: `bin/` (`ws`, `herdr-agents`, `herdr-tools`, `rg`), `lspd/`; на macOS ещё `git/` и `bin/git` |
+| `${XDG_DATA_HOME:-~/.local/share}/herdr-tools/versions/<версия>/` | в релиз входят `bin/` (`ws`, `herdr-agents`, `herdr-bots`, `herdr-tools`, `rg`), `lspd/` и на macOS ещё `git/` и `bin/git` |
 | `…/herdr-tools/current` | ссылка на релиз в работе; моды запускают CLI отсюда |
 | `…/herdr-tools/lsp/` | Node, языковые серверы и рендерер диаграмм, по требованию (см. ниже) |
-| `~/.local/bin/ws`, `~/.local/bin/herdr-tools` | ссылки на CLI для терминала |
+| `~/.local/bin/ws`, `~/.local/bin/herdr-bots`, `~/.local/bin/herdr-tools` | ссылки на CLI для терминала |
+| `~/.local/share/herdr-bots/` | [Дома и служебные данные ботов](docs/bots.ru.md#данные-и-удаление), независимо от `XDG_DATA_HOME` |
 | `~/.local/bin/git` | только на Mac без своего `git` (нет Command Line Tools): ссылка на `git` релиза |
 | профиль login shell: `~/.zprofile` (zsh); первый из `~/.bash_profile`, `~/.bash_login`, `~/.profile` (bash); `~/.profile` (остальные) | только если в `PATH` login shell нет `~/.local/bin` (или он после `/usr/bin`, когда ставится `git`): три строки с меткой `# herdr-tools`. fish не правится: установка пишет, что выполнить (`fish_add_path`) |
 
@@ -172,14 +184,21 @@ Herdr читает `PATH` login shell при запуске, и без пере�
 релиз и ставят его сами. Откат — так же, файлами прежней версии из истории репозитория: моды ставят релиз,
 который называет их `release.js`.
 
+**При обновлении прежней установки сами объедините новые привязки `layout:herdr-ws`** из
+[keys.json](keys.json) с `~/.config/herdr-app/keys.json`. В `mod:code` оставьте `cmd-w` за `code.close`.
+**Без новых привязок ⌘W в области ботов закрывает скрытую вкладку space.**
+Сочетания клавиш перечислены в разделе [Home Chat и вкладки](docs/bots.ru.md#home-chat-и-вкладки).
+
 ```sh
 herdr-tools doctor      # релиз, CLI и их API, git, ссылки, PATH login shell, пакеты LSP
-herdr-tools uninstall   # ссылки, строки в профиле, папка данных
+herdr-tools uninstall   # ссылки, строки в профиле, папка данных herdr-tools
 ```
 
 Удаление — в таком порядке. Сначала переключите layout (`ctrl-shift-l`) и удалите из `~/.config/herdr-app/`
 layout `herdr-ws` и моды, как любую запись галереи. Затем `herdr-tools uninstall`. Если начать с `uninstall`,
-оставшиеся моды при следующем запуске поставят релиз заново.
+оставшиеся моды при следующем запуске поставят релиз заново. При удалении останавливается демон
+ботов и печатается путь к их данным. Данные, чаты и остальные терминалы ботов остаются.
+Чтобы удалить бота, до удаления herdr-tools используйте [Delete bot…](docs/bots.ru.md#данные-и-удаление).
 
 ### Языковые серверы и диаграммы по требованию
 
@@ -191,7 +210,8 @@ layout `herdr-ws` и моды, как любую запись галереи. З
 
 ## Что моды делают вне окна
 
-Полный список, с файлами, которые они пишут, и адресами в сети: [SECURITY.ru.md](SECURITY.ru.md).
+О доступе к файлам и сети читайте в [SECURITY.ru.md](SECURITY.ru.md), о правах, которые вы даёте боту, —
+в разделе [Боты](docs/bots.ru.md#прежде-чем-начать).
 
 - Запускают программы: `git`, `sh`, `hc`, `open` (macOS) или `xdg-open` (Linux) и CLI релиза. Установка релиза —
   ещё `curl` или `wget`, `tar`, `shasum` или `sha256sum`; Корзина на macOS — `osascript`.
@@ -199,6 +219,8 @@ layout `herdr-ws` и моды, как любую запись галереи. З
   (`~/.codex/auth.json`) и входы OpenCode (`opencode.db`) и с этими токенами спрашивает лимиты у
   `api.anthropic.com`, `chatgpt.com`, `opencode.ai` и `api.z.ai` — так же, как Orca. Цены моделей берёт из `raw.githubusercontent.com` (LiteLLM). Подробно — [docs/agents.md](docs/agents.ru.md).
 - `ws message` (кнопка **✦ Generate**) отправляет staged-diff провайдеру агента для коммитов.
+- Layout запускает `herdr-bots` в локальном терминале `hc`. Боты могут запускать агентов и команды
+  оболочки, проверять лимиты плана и следить за PR через `gh`. Переписка попадает в журнал открытым текстом.
 - Ставят релиз herdr-tools с GitHub, если CLI нет или их API другой (`shared/env.js`), и пишут в `~/.local/bin`
   и, при необходимости, в профиль login shell (см. «Что ставится»).
 - `herdr-tools lsp install` скачивает пакеты из источника релиза.
@@ -211,7 +233,8 @@ layout `herdr-ws` и моды, как любую запись галереи. З
 | [Рецепты](docs/how-to.ru.md) | how-to | общий конфиг с командой, репозитории, origin, другие машины, агенты проекта, починка |
 | [Решение проблем](docs/troubleshooting.ru.md) | how-to | `herdr-tools doctor`, PATH, отказ задач, лимиты, языковые серверы |
 | [Концепции](docs/concepts.ru.md) | объяснение | проекты и задачи, зачем задаче свой worktree, `ws check`, релиз и его проверка, клоны встроенных модов |
-| [ws/README.ru.md](ws/README.ru.md) | справочник | CLI `ws`: `.ws.json`, все команды, находки `ws check`; CLI `herdr-agents` и `herdr-tools` |
+| [Боты](docs/bots.ru.md) | руководство | панель и CLI `herdr-bots`, доверие, чаты, автоматизации, дела, Inbox, память и Undo |
+| [ws/README.ru.md](ws/README.ru.md) | справочник | команды `ws`, `.ws.json`, находки `ws check`, а также CLI `herdr-agents`, `herdr-bots` и `herdr-tools` |
 | [docs/ws-git.ru.md](docs/ws-git.ru.md) | справочник | мод `ws-git`: панель Repos, история, вкладки diff, New task, New space, Repositories |
 | [docs/sidebar.ru.md](docs/sidebar.ru.md) | справочник | мод `sheet-side-ws`: пространства по проектам |
 | [docs/code.ru.md](docs/code.ru.md) | справочник | мод `code`: редактор, панель Files, поиск, клавиши, ограничения |

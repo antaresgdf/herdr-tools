@@ -23,15 +23,31 @@ test("the layout has every block the mods show, with that mod in it", () => {
     [BLOCKS.codeButton]: [MODS.code, "button"],
     [BLOCKS.reposPanel]: [MODS.wsGit, "panel"],
     [BLOCKS.reposButton]: [MODS.wsGit, "button"],
+    [BLOCKS.botsButton]: [MODS.bots, "button"],
+    [BLOCKS.botsPanel]: [MODS.bots, "panel"],
+    [BLOCKS.botsTabs]: [MODS.bots, "tabs"],
+    [BLOCKS.botChat]: [MODS.bots, "chat"],
+    [BLOCKS.botCode]: [MODS.code, "editor"],
   };
   for (const [id, [mod, view]] of Object.entries(want)) {
     assert.ok(byId[id], `layout has no block ${id}`);
     assert.equal(byId[id].content?.mod, mod, `block ${id} shows ${byId[id].content?.mod}`);
     assert.equal(byId[id].content?.props?.view, view, `block ${id} view`);
   }
-  for (const id of [BLOCKS.codePanel, BLOCKS.reposPanel]) {
+  for (const id of [BLOCKS.codePanel, BLOCKS.reposPanel, BLOCKS.botsPanel]) {
     assert.ok(byId["panel-body"].children.some((c) => c.id === id), `${id} is not in the panel-body stack`);
   }
+});
+
+test("bots have a static stack beside the space and their own tab group", () => {
+  const ids = (id) => byId[id].children.map((c) => c.id);
+  assert.deepEqual(ids(BLOCKS.tabsRow), ["tabs", "bots-tabs", "code-button", "ws-button", "bots-button"]);
+  assert.equal(byId.tabs.content.mod, MODS.tabs);
+  assert.deepEqual(ids(BLOCKS.mainStack), [BLOCKS.main, BLOCKS.botArea]);
+  assert.equal(byId[BLOCKS.mainStack].active, BLOCKS.main);
+  assert.deepEqual(ids(BLOCKS.botArea), [BLOCKS.botTerm, BLOCKS.botCode, BLOCKS.botChat]);
+  assert.deepEqual(byId[BLOCKS.botTerm].content, { agent: "focused" });
+  assert.equal(byId[BLOCKS.botCode].content.props.bot, true);
 });
 
 test("every mod the layout names is in mods/ or ships with Herdr", () => {
@@ -50,12 +66,13 @@ test("the mods ask the CLIs for the API the Go code offers", () => {
 
 test("no mod spells a shared contract name itself", () => {
   // Every shared key and block id; mod names too, except where the same word means something else.
-  const names = [...Object.values(KEYS), ...Object.values(BLOCKS).filter((b) => b !== "panel" && b !== "code" && b !== "ws-git"), "herdr-agents", "sheet-side-ws"]
+  const names = [...Object.values(KEYS), ...Object.values(BLOCKS).filter((b) => !["panel", "code", "ws-git", "main"].includes(b)), "herdr-agents", "sheet-side-ws", "sheet-tabs-ws", "herdr-bots"]
     .map((n) => `"${n}"`);
-  const allowed = new Set(["mods/herdr-agents/cli.js \"herdr-agents\""]); // the CLI of that name, not the mod
+  // The CLIs of those names, not the mods.
+  const allowed = new Set(['mods/herdr-agents/cli.js "herdr-agents"', 'mods/herdr-bots/cli.js "herdr-bots"']);
   const files = readdirSync(join(ROOT, "shared")).filter((f) => f.endsWith(".js") && !f.endsWith(".test.js") && f !== "contracts.js").map((f) => join("shared", f));
   for (const mod of readdirSync(join(ROOT, "mods"))) {
-    if (mod === "sheet-tabs-ws" || mod === "new-menu-ws") continue; // Herdr's own code
+    if (mod === "new-menu-ws") continue; // Herdr's own code
     for (const f of readdirSync(join(ROOT, "mods", mod)).filter((f) => f.endsWith(".js") && !f.endsWith(".test.js"))) files.push(join("mods", mod, f)); // tests spell values on purpose
   }
   for (const file of files) {

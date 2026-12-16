@@ -25,6 +25,8 @@
     "mods/code/**/*.js",
     "mods/ws-git/*.js",
     "mods/herdr-agents/*.js",
+    "mods/herdr-bots/*.js",
+    "mods/sheet-tabs-ws/*.js",
     "mods/sheet-side-ws/*.js",
     "mods/new-menu-ws/wsmenu.js",
     "shared/**/*.js",

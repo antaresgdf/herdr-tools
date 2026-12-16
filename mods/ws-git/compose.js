@@ -6,19 +6,11 @@
 // props: root (the project root), machine (null: this computer).
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState } from "gpui-base";
-import { props, closeOverlay, theme, setShared, checking, knownAgents, shared } from "herdr";
+import { props, closeOverlay, theme, setShared, checking } from "herdr";
 import { ws, wsJSON, json, failure, failureOn, explain, base, words, unwords } from "./ws.js";
 import { button, iconButton, checkbox, spinner, note, field, plural } from "./ui.js";
 import { COMPOSE_CHANGED } from "./space.js";
-import { ModelEffort, chip, sameProfile } from "./agents.js";
-// catalog.js comes from herdr-agents on install: which agents people turned off, and the default one.
-import { DEFAULT, DISABLED, visibleAgents } from "./catalog.js";
-
-// The agent profiles of .ws.json the dialog edits.
-const PROFILES = [
-  { key: "task", title: "New tasks", hint: "Starts in the space of a new task. Not chosen: the default agent of Agents settings." },
-  { key: "commit", title: "Commit messages", hint: "Writes a message of the staged changes (✦ in Changes). Not chosen: the task agent with effort low." },
-];
+import { ProjectAgents } from "./profiles.js";
 
 const NET_TIMEOUT = 300_000; // clone, set origin (ls-remote and fetch), remove with its tasks
 const FIX_TIMEOUT = 600_000; // a fix may run ws up with setup commands
@@ -40,21 +32,19 @@ export class Composition {
     this.url = InputState.new({ placeholder: "URL to clone, such as git@host:group/repo.git" });
     this.url.on("change", (_e, cx) => cx.notify());
     this.url.on("submit", (_e, cx) => this.clone(cx));
-    this.specs = []; // `ws agent ls`: agents ws knows the model and effort flags of
-    this.installed = null; // agents installed on the machine, not turned off
-    // The profiles as edited: {agent: key | null, fields: ModelEffort}; synced from the listing while unchanged.
-    this.agents = Object.fromEntries(PROFILES.map((p) => [p.key, { agent: null, fields: new ModelEffort() }]));
+    this.agents = new ProjectAgents(cx, this.root, this.machine);
     this.newName = InputState.new({ placeholder: "Name of a new empty repository" });
     this.newName.on("change", (_e, cx) => cx.notify());
     this.newName.on("submit", (_e, cx) => this.create(cx));
     handle.focus();
     if (!checking()) {
       this.load(cx);
-      this.loadAgents(cx);
+      this.agents.load(cx);
     }
   }
 
   close() {
+    this.agents.close();
     closeOverlay(props().overlay);
   }
 
@@ -70,9 +60,8 @@ export class Composition {
           wsJSON(this.root, ["repo", "ls", "-json"], this.opts()),
           ws(this.root, ["check", "-json"], this.opts()),
         ]);
-        const unchanged = !this.agentsChanged();
         this.listing = listing;
-        if (unchanged) this.syncAgents();
+        this.agents.sync(cx, listing.agents);
         this.report = r.code === 0 ? json(r) : null;
         if (!this.report) this.error = failureOn(r, this.machine);
       } catch (e) {
@@ -127,46 +116,8 @@ export class Composition {
     });
   }
 
-  // loadAgents reads the agents ws knows and the ones installed on the machine, once.
-  loadAgents(cx) {
-    cx.spawn(async (cx) => {
-      try {
-        const [specs, known] = await Promise.all([
-          wsJSON(this.root, ["agent", "ls", "-json"], this.opts()),
-          knownAgents({ on: this.machine }),
-        ]);
-        this.specs = specs;
-        this.installed = visibleAgents(known, shared(DISABLED), shared(DEFAULT)).filter((a) => a.installed);
-      } catch (e) {
-        this.installed = [];
-        this.agentsError = `Could not list the agents: ${e?.message ?? e}`;
-      }
-      cx.notify();
-    });
-  }
-
-  syncAgents() {
-    for (const { key } of PROFILES) {
-      const saved = this.listing?.agents?.[key] ?? null;
-      this.agents[key].agent = saved?.agent ?? null;
-      this.agents[key].fields.set(saved);
-    }
-  }
-
-  // edited returns the profile of key as edited, or null when not chosen.
-  edited(key) {
-    const a = this.agents[key];
-    return a.agent ? a.fields.profile(a.agent, this.specs.find((s) => s.key === a.agent)) : null;
-  }
-
-  agentsChanged() {
-    return PROFILES.some(({ key }) => !sameProfile(this.edited(key), this.listing?.agents?.[key] ?? null));
-  }
-
   saveAgents(cx) {
-    const args = ["repo", "agents"];
-    for (const { key } of PROFILES) args.push(`-${key}`, JSON.stringify(this.edited(key)));
-    this.change("Saving the agents…", args, cx, {
+    this.change("Saving the agents…", this.agents.saveArgs(), cx, {
       done: () => { this.notice = "The project's agents are saved in .ws.json."; },
     });
   }
@@ -361,29 +312,11 @@ export class Composition {
   }
 
   agentsSection(t, busy) {
-    const changed = this.agentsChanged();
-    const profile = ({ key, title, hint }) => {
-      const a = this.agents[key];
-      const saved = this.listing?.agents?.[key]?.agent;
-      // A saved agent stays choosable even when it is not installed here.
-      const keys = [...(this.installed ?? []).map((x) => x.key), ...(saved && !(this.installed ?? []).some((x) => x.key === saved) ? [saved] : [])];
-      const name = (k) => this.installed?.find((x) => x.key === k)?.name ?? this.specs.find((s) => s.key === k)?.name ?? k;
-      const pick = (k) => () => { a.agent = k; };
-      return v_flex().id(`ws-agents-${key}`).gap(6).px(8).py(6).rounded(6).bg(t.raised)
-        .child(div().text_size(12.5).font_medium().child(title))
-        .child(note(t, hint, t.dim))
-        .child(h_flex().role("radio_group").accessibility_label(`Agent of ${title}`).gap(4).flex_wrap()
-          .child(chip(t, `ws-agents-${key}-none`, "Not chosen", !a.agent, pick(null)))
-          .children(keys.map((k) => chip(t, `ws-agents-${key}-${k}`, name(k), a.agent === k, pick(k)))))
-        .when(Boolean(a.agent), (el) => el.child(a.fields.render(t, `ws-agents-${key}`, this.specs.find((s) => s.key === a.agent))));
-    };
     return v_flex().gap(6)
-      .child(this.section(t, "Agents", changed ? h_flex().gap(6)
-        .child(button(t, "ws-agents-reset", "Reset", () => this.syncAgents(), { disabled: busy }))
+      .child(this.section(t, "Agents", this.agents.changed().length > 0 ? h_flex().gap(6)
+        .child(button(t, "ws-agents-reset", "Reset", (_e, cx) => this.agents.reset(cx), { disabled: busy }))
         .child(button(t, "ws-agents-save", "Save agents", (_e, cx) => this.saveAgents(cx), { kind: "primary", disabled: busy })) : null))
-      .when(this.installed === null, (el) => el.child(note(t, "Checking installed agents…", t.dim)))
-      .when(Boolean(this.agentsError), (el) => el.child(note(t, this.agentsError, t.blocked)))
-      .children(PROFILES.map(profile));
+      .child(this.agents.render(t));
   }
 
   finding(t, f, busy) {

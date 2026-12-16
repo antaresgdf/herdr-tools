@@ -8,8 +8,10 @@
 // A file's diff opens in a tab of the space (difftab.js), not here.
 import { div } from "gpui-kit";
 import { v_flex, h_flex, v_virtual_list } from "gpui-base";
-import { theme } from "herdr";
+import { theme, shared } from "herdr";
 import { openDiff, markChanged } from "./difftab.js";
+import { readAgents } from "./profiles.js";
+import { KEYS } from "./contracts.js";
 import { graphCell, graphWidth } from "./graph.js";
 import { renderChanges, renderBranches, renderTags, tagForm } from "./repo.js";
 import { button, iconButton, tabs, checkbox, spinner, note, fill, age, fullDate, plural, repoColor, statusColor, split, EDGE, ROW } from "./ui.js";
@@ -61,6 +63,8 @@ export class Nav {
     this.close = close;
     /** @type {((cx: any) => void) | null} the Changes tab's commit, for ⌘↵ in the message */
     this.commitNow = null;
+    /** @type {{ at: number | null, info: Awaited<ReturnType<typeof readAgents>> | null, error: string | null } | null} who can write commit messages */
+    this.agents = null;
     this.ranges = RANGES.filter((r) => inTask || r.id !== "task");
     this.stack = [];
     this.push(first, cx);
@@ -107,7 +111,29 @@ export class Nav {
     else {
       this.stack.pop();
       if (this.top().repo) this.draft(this.top().repo).show();
+      this.freshen(cx);
     }
+  }
+
+  // shownParts are the parts of the screen on top that can be seen: a
+  // repository's header names the branch, which the changes say.
+  shownParts() {
+    const s = this.top();
+    return [...new Set([this.part(s), ...(s.kind === "repo" ? [s.parts.changes] : [])])];
+  }
+
+  // diskChanged reads again what is shown after a change on disk, and resolves
+  // when it has; the other loaded parts are read when they show (freshen). What
+  // is shown stays until then. A commit does not change, and a part a command
+  // runs for is read when that ends (act).
+  async diskChanged(cx) {
+    for (const s of this.stack) for (const p of s.kind === "repo" ? Object.values(s.parts) : [s]) p.stale = p.kind !== "commit";
+    await Promise.all(this.shownParts().filter((p) => p.stale && !p.busy).map((p) => this.read(p, cx)));
+  }
+
+  // freshen reads the shown parts that went stale while they were not shown.
+  freshen(cx) {
+    for (const p of this.shownParts()) if (p.stale && !p.busy) this.load(p, cx);
   }
 
   args(p) {
@@ -123,24 +149,46 @@ export class Nav {
     throw new Error(`unknown screen ${p.kind}`);
   }
 
-  // load reads a part's data; only its newest request lands. It runs during
-  // render too, where cx.notify() is not allowed (cx.spawn starts the task at
-  // once), so the event handlers that call it redraw.
+  // load reads a part's data and shows that it does. It runs during render
+  // too, where cx.notify() is not allowed (cx.spawn starts the task at once),
+  // so the event handlers that call it redraw.
   load(p, cx) {
-    const seq = (p.seq = (p.seq ?? 0) + 1);
     p.loading = true;
     p.error = null;
+    cx.spawn(async (cx) => this.read(p, cx));
+  }
+
+  // read reads a part's data; only its newest read lands.
+  async read(p, cx) {
+    const seq = (p.seq = (p.seq ?? 0) + 1);
+    p.stale = false;
+    try {
+      const data = await this.ws(this.args(p));
+      if (seq !== p.seq) return;
+      if (!SHAPES[p.kind](data)) throw new Error(`ws printed an unknown ${p.kind} format: install the herdr-tools release these mods came with`);
+      p.data = data;
+      p.error = null;
+    } catch (e) {
+      if (seq !== p.seq) return;
+      p.error = e.message;
+    }
+    p.loading = false;
+    cx.notify();
+  }
+
+  // loadAgents reads who can write commit messages: when Changes first shows,
+  // and again after a dialog changed a project or ↻ forgot the last answer.
+  loadAgents(cx) {
+    const at = /** @type {number | null} */ (shared(KEYS.composeChanged)) ?? null;
+    if (this.agents?.at === at) return;
+    const read = this.agents = { at, info: this.agents?.info ?? null, error: null };
     cx.spawn(async (cx) => {
       try {
-        const data = await this.ws(this.args(p));
-        if (seq !== p.seq) return;
-        if (!SHAPES[p.kind](data)) throw new Error(`ws printed an unknown ${p.kind} format: install the herdr-tools release these mods came with`);
-        p.data = data;
+        read.info = await readAgents((args) => this.ws(args), this.machine);
       } catch (e) {
-        if (seq !== p.seq) return;
-        p.error = e.message;
+        read.info = null;
+        read.error = e.message;
       }
-      p.loading = false;
       cx.notify();
     });
   }
@@ -170,6 +218,7 @@ export class Nav {
     const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
     const s = this.top();
     const p = this.part(s);
+    if (p.kind === "changes") this.loadAgents(cx);
     let body;
     switch (s.kind) {
       case "log": body = this.renderLog(s, t, false); break;
@@ -208,7 +257,10 @@ export class Nav {
         .child(div().text_size(11).text_color(t.dim).truncate().child(subtitle)))
       .when(busy, (el) => el.child(h_flex().gap(6).items_center().role("status").child(spinner(t))
         .when(Boolean(p.busy), (el) => el.child(note(t, p.busy, t.working)))))
-      .child(iconButton(t, "ws-reload", "↻", "Refresh", (_e, cx) => this.load(p, cx), { disabled: busy }));
+      .child(iconButton(t, "ws-reload", "↻", "Refresh", (_e, cx) => {
+        if (p.kind === "changes") this.agents = null;
+        this.load(p, cx);
+      }, { disabled: busy }));
   }
 
   renderRepo(s, t) {
@@ -221,6 +273,7 @@ export class Nav {
         s.tab = id;
         const p = s.parts[id];
         if (p.data === undefined && !p.loading) this.load(p, cx);
+        else this.freshen(cx);
       })))
       .child(content);
   }

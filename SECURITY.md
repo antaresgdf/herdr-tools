@@ -17,21 +17,37 @@ a public issue. Say what is affected, how to reproduce it and what an attacker g
 The mods run inside Herdr with your rights. Read this before you add the layout.
 
 **Programs.** The mods run `git`, `sh`, `hc`, `open` (macOS) or `xdg-open` (Linux) and the release's CLIs
-(`ws`, `herdr-agents`, `herdr-tools`, `rg`). Installing the release runs `curl` or `wget`, `tar`, `shasum` or
+(`ws`, `herdr-agents`, `herdr-bots`, `herdr-tools`, `rg`). Installing the release runs `curl` or `wget`, `tar`, `shasum` or
 `sha256sum`; the macOS Trash runs `osascript`. The Markdown preview runs the diagram renderer (merman) through
 `herdr-tools diagram` once you install it.
 
 **Files written outside Herdr's folder.**
 
 - `${XDG_DATA_HOME:-~/.local/share}/herdr-tools/` — the release, Node, language servers and the diagram renderer.
-- `~/.local/bin/` — links to `ws`, `herdr-tools` and, on a Mac without git, `git`. The installer never replaces
+- `~/.local/bin/` — links to `ws`, `herdr-bots`, `herdr-tools` and, on a Mac without git, `git`. The installer never replaces
   a file it did not create.
 - The login shell profile (`~/.zprofile`, `~/.bash_profile` or `~/.profile`) — three lines marked
   `# herdr-tools`, only when `PATH` lacks `~/.local/bin`.
 - `~/.local/state/herdr-tools/` — the language-server daemon's state (mode `0600`) and log.
+- `~/.local/share/herdr-bots/` — [bot homes and data](docs/bots.md#data-and-removal), including plain-text
+  conversations, memory, hooks, history, items, run results, attachments and Telegram account and chat IDs.
 - The user cache folder (`~/Library/Caches/herdr-agents/` on macOS) — the token-count cache.
 - In your projects: `.ws.json`, `.ws-task.json`, task folders `<project>.tasks/`, and what you ask for
   (commits, branches, removed worktrees).
+
+**Bots.** The layout starts a local daemon in `hc`. Bots, workers and memory reviewers run Claude Code,
+Codex or Pi with your permissions, without a sandbox or per-action approvals. They can read secrets, change
+projects and send data over the network. Shell prechecks also run as you. Other processes running as
+you can give the bot instructions, as can the [Telegram account](docs/bots.md#telegram) you confirm in **Channels**.
+When you [switch the agent](docs/bots.md#agent-and-model), an excerpt of the conversation goes to the new agent's
+provider. Files you attach are copied to the run's folder and the agent can send their contents too.
+
+For Codex turns eligible for automatic continuation, the daemon reads the local session log at the
+path Codex reports. It checks the turn ID, completion error and usage windows
+for a limit and reset time. The bot journal stores the path. The daemon does not copy the session log.
+If it cannot read the session log, the daemon identifies the run by ID and omits the path from its own log.
+For Claude Code the daemon reads the saved session in `~/.claude/projects/` to confirm the last turn before
+resuming it and after a crash. It copies nothing from there except the final answer of an interrupted turn.
 
 **Credentials.** `herdr-agents` reads the Claude Code sign-in (macOS Keychain item `Claude Code-credentials`,
 on Linux `~/.claude/.credentials.json`), the Codex sign-in (`~/.codex/auth.json`) and OpenCode's sign-ins for
@@ -40,6 +56,10 @@ It sends each token only to its own provider — `api.anthropic.com`, `chatgpt.c
 or `open.bigmodel.cn` — to read the plan limits. It never refreshes or writes them, and
 it does not send an expired token.
 
+`herdr-bots` uses the same Claude Code and Codex sign-ins for plan limits. It stores the optional Telegram
+token in macOS Keychain (`herdr-bots.telegram`, account = bot UUID) or in the bot's private state on Linux
+(`telegram.token`, mode `0600`). Disconnecting or deleting the bot removes the token. Uninstalling keeps it.
+
 **Network.**
 
 | Destination | Why |
@@ -47,6 +67,9 @@ it does not send an expired token.
 | `github.com` (Releases) | the release and the on-demand packages (language servers, diagram renderer) |
 | `api.anthropic.com`, `chatgpt.com`, `opencode.ai`, `api.z.ai`, `open.bigmodel.cn` | plan limits |
 | `raw.githubusercontent.com` | model prices (LiteLLM table), once a day |
+| bot and reviewer providers | requests, project context, memory and review material |
+| GitHub via `gh` | sign-in check, PR status, review requests and diffs |
+| `api.telegram.org` (when connecting or connected) | bot token, polling, replies, files, questions, terminal alerts and optional nightly summaries |
 | your git remotes | fetch, pull, push, `ws repo origin` checks |
 | the commit agent's provider | `ws message` (**✦ Generate**) sends the staged diff, up to 60 KB |
 | machines from `hc machine ls` | the release, sent through `hc` |

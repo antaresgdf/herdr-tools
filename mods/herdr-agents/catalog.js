@@ -68,7 +68,7 @@ export function taskAgents(list, disabled, preferred) {
 // settingsDialog is the Agents settings dialog, at tab ("agents", "skills", "usage").
 /** @returns {import("herdr").OverlaySpec} */
 export function settingsDialog(tab) {
-  return { mod: MODS.agents, kind: "dialog", width: 640, height: 560, props: { view: "settings", ...(tab ? { tab } : {}) } };
+  return { mod: MODS.agents, kind: "dialog", width: 640, props: { view: "settings", ...(tab ? { tab } : {}) } };
 }
 
 // machineChoices are the machines a picker offers: this computer (null), the

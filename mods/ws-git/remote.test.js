@@ -3,15 +3,47 @@
 import "../../tools/fakes/hooks.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { registerHooks } from "node:module";
 import { fake as herdr } from "../../tools/fakes/herdr.mjs";
+import { findNode } from "./area.js";
 import { API, PINNED } from "./tools.js";
 import { diffKey, sameRoot } from "./difftabs.js";
 
-// After the hooks: ws.js imports "herdr".
+const agentFakes = {
+  herdr: "export const knownAgents = opts => globalThis.__herdrFake.known(opts);",
+  "gpui-kit": "export const div = globalThis.__herdrFake.element;",
+  "gpui-base": `export const h_flex = globalThis.__herdrFake.element, v_flex = h_flex;
+    export const Popover = { new: id => h_flex().id(id) }, ScrollHandle = { new: () => ({scroll_to_item() {}}) };`,
+};
+herdr.element = () => {
+  let id;
+  const el = new Proxy({}, { get: (_, key) => (value, fn) => {
+    if (key === "id") id = value;
+    if (key === "when" && value) fn(el);
+    if (key === "overflow_y_scrollbar") herdr.scrollers?.push(id);
+    if (key === "tooltip") herdr.tips?.set(id, value);
+    if (key === "on_click" || key === "on_open_change") herdr.actions?.set(id, value);
+    if (key === "child" && typeof value === "string") herdr.text?.push(value);
+    return el;
+  } });
+  return el;
+};
+const hooks = registerHooks({ resolve(name, ctx, next) {
+  if (!(name in agentFakes)) return next(name, ctx);
+  const file = new URL(`../../tools/fakes/${name}.mjs`, import.meta.url);
+  return { shortCircuit: true, url: "data:text/javascript," + encodeURIComponent(`export * from "${file}";` + agentFakes[name]) };
+} });
+const { NewTask } = await import("./task.js");
+const { Composition } = await import("./compose.js");
+const { NewSpace } = await import("./space.js");
+const { Nav } = await import("./history.js");
+const { commitProblem } = await import("./profiles.js");
+hooks.deregister();
 const { ws, wsCall, wsJSON, RUN_TIMEOUT } = await import("./ws.js");
 
 // Every exec lands here: {on, name, args, timeout}; ws answers its version and echoes the machine.
-function fakeExec() {
+function fakeExec(reply = (_args, on) => ({ on })) {
   const ran = [];
   herdr.notes = [];
   herdr.shared = {};
@@ -25,7 +57,7 @@ function fakeExec() {
     const args = argv[1] === PINNED ? rest.slice(2) : rest;
     if (args[0] === "version") return { code: 0, stdout: JSON.stringify({ version: "x", api: API }), stderr: "" };
     ran.push({ on, name, args, timeout: options.timeout });
-    return { code: 0, stdout: JSON.stringify({ on }), stderr: "" };
+    return { code: 0, stdout: JSON.stringify(await reply(args, on)), stderr: "" };
   };
   return ran;
 }
@@ -97,10 +129,310 @@ function fakeCx() {
 }
 const cxRef = { cx: null };
 
+const agentSpecs = () => JSON.parse(readFileSync(new URL("../herdr-bots/fixtures/agents.json", import.meta.url)));
+
+async function projectDialog(View, agents, models, specs = agentSpecs()) {
+  const known = [];
+  herdr.known = async opts => {
+    known.push(opts.on);
+    return [...specs, { key: "other", name: "Other" }].map(s => ({ ...s, installed: true, run: [s.program ?? s.key] }));
+  };
+  const root = "/srv/shop";
+  herdr.props = { machine: "vps", root, dir: root + "/src" };
+  const ran = fakeExec(([, , cmd, sub, ...rest]) => {
+    if (cmd === "agent" && sub === "ls") return specs;
+    if (cmd === "agent" && sub === "models") return models(rest[1]);
+    if (cmd === "agent" && sub === "argv") return rest;
+    if (cmd === "repo" && sub === "ls") return { root, agents, repos: [], unlisted: [] };
+    if (cmd === "repo" && sub === "agents") agents[rest[0].slice(1)] = JSON.parse(rest[1]);
+    return [];
+  });
+  const handle = { focus() {}, is_focused: () => false };
+  const cx = { spawn(fn) { fn(this); }, notify() {}, focus_handle: () => handle };
+  const d = new View(handle, cx);
+  const draw = () => {
+    herdr.actions = new Map();
+    herdr.scrollers = [];
+    herdr.text = [];
+    if (View === Composition) d.agentsSection({}, false);
+    else d.render();
+    return herdr.text.join("\n");
+  };
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  await flush();
+  assert.deepEqual(known, ["vps"]);
+  assert.ok(!(d.agentsError || d.agents.error));
+  return { d, ran, draw, async click(id, value = {}) {
+    draw();
+    assert.ok(herdr.actions.has(id), id);
+    herdr.actions.get(id)(value, cx);
+    await flush();
+    return draw();
+  } };
+}
+
+test("remote Task and Commit share a catalog, Reset restores both and Save agents sends only the changed profile", async () => {
+  const task = { agent: "codex", model: "old", effort: "high" }, commit = { agent: "codex", model: "saved", effort: "ultra" };
+  const { d, ran, draw, click } = await projectDialog(Composition, { task, commit }, () => ({ models: [{ id: "new", name: "New" }] }));
+  assert.match(draw(), /Model ‘old’[\s\S]*Model ‘saved’/);
+  assert.equal(herdr.actions.has("ws-agents-save"), false);
+  assert.deepEqual(ran.filter(r => r.args[3] === "models").map(r => [r.on, ...r.args]), [
+    ["vps", "-C", "/srv/shop", "agent", "models", "-agent", "codex", "-json"],
+  ]);
+  await click("ws-agents-task-claude");
+  assert.deepEqual(d.agents.fields.task.profile, { agent: "claude" });
+  assert.deepEqual(d.agents.fields.commit.profile, commit);
+  await click("ws-agents-reset");
+  assert.deepEqual(d.agents.fields.task.profile, task);
+  assert.equal(herdr.actions.has("ws-agents-save"), false);
+  await click("ws-agents-task-model-popup", true);
+  d.agents.fields.task.search.set_value("partial");
+  draw();
+  assert.equal(herdr.actions.has("ws-agents-save"), false);
+  d.agents.fields.task.search.set_value("");
+  await click("ws-agents-task-model-option-new");
+  assert.ok(!ran.some(r => r.args[3] === "agents"));
+  await click("ws-agents-save");
+  assert.deepEqual(d.agents.fields.commit.profile, commit);
+  await click("ws-agents-commit-none");
+  await click("ws-agents-save");
+  assert.deepEqual(ran.filter(r => r.args[3] === "agents").map(r => [r.on, ...r.args]), [
+    ["vps", "-C", "/srv/shop", "repo", "agents", "-task", '{"agent":"codex","model":"new"}'],
+    ["vps", "-C", "/srv/shop", "repo", "agents", "-commit", "null"],
+  ]);
+});
+
+test("New task scrolls the form with the selected agent's settings", async () => {
+  const view = await projectDialog(NewTask, { task: { agent: "claude" } }, () => ({ models: [] }));
+  view.draw();
+  assert.ok(herdr.scrollers.includes("ws-task-body"));
+});
+
+test("remote New task, Task and Commit can set effort without pinning the agent default model", async () => {
+  const task = { agent: "claude" }, commit = { agent: "claude" };
+  const models = () => ({ models: [{ id: "haiku", resolved: "haiku-5", name: "Haiku", efforts: [{ id: "low" }] }],
+    agentDefault: { model: "haiku-5", effort: "low" } });
+  const view = await projectDialog(NewTask, { task }, models);
+  assert.match(view.draw(), /Agent default · Haiku/);
+  await view.click("ws-task-agent-effort-popup", true);
+  await view.click("ws-task-agent-effort-option-low");
+  assert.deepEqual(await view.d.argv(), ["-agent", "claude", "-effort", "low", "--", "claude"]);
+  const { click, ran } = await projectDialog(Composition, { task, commit }, models);
+  await click("ws-agents-task-refresh");
+  assert.ok(!herdr.actions.has("ws-agents-save"));
+  for (const role of ["task", "commit"]) {
+    await click("ws-agents-" + role + "-effort-popup", true);
+    await click("ws-agents-" + role + "-effort-option-low");
+  }
+  assert.ok(!ran.some(r => r.args[3] === "agents"));
+  await click("ws-agents-save");
+  const profile = '{"agent":"claude","effort":"low"}';
+  assert.deepEqual(ran.filter(r => r.args[3] === "agents").map(r => [r.on, ...r.args]), [
+    ["vps", "-C", "/srv/shop", "repo", "agents", "-task", profile, "-commit", profile],
+  ]);
+  for (const run of [...view.ran, ...ran].filter(r => r.args[3] === "models")) {
+    assert.deepEqual([run.on, run.args[1]], ["vps", "/srv/shop"]);
+  }
+});
+
+test("Pi offers login for an empty catalog and warns about a saved thinking level without changing it", async () => {
+  const task = { agent: "pi", model: "other/plain", effort: "high" };
+  const settings = await projectDialog(Composition, { task }, () => ({ models: [] }));
+  assert.match(settings.draw(), /No models listed\. Sign in with \/login in Pi\./);
+  await settings.click("ws-agents-commit-pi");
+  assert.deepEqual(settings.d.agents.fields.commit.profile, { agent: "pi" });
+  const { d, draw } = await projectDialog(NewTask, { task }, () =>
+    ({ models: [{ id: task.model, name: "Plain", efforts: [{ id: "xhigh" }] }] }));
+  assert.match(draw(), /Saved effort ‘high’ isn’t listed\. Kept until you change it\. Pi may use a different level\./);
+  assert.deepEqual(await d.argv(), ["-agent", "pi", "-model", "other/plain", "-effort", "high", "--", "pi"]);
+});
+
+test("Task accepts a plain registered command and an unknown one, Commit accepts neither", async () => {
+  const task = { agent: "nova" };
+  const settings = await projectDialog(Composition, { task }, () => ({ models: [] }));
+  const reason = agentSpecs().find(s => s.key === "nova").unavailable.commit;
+  assert.ok(settings.draw().includes(reason));
+  assert.ok(!settings.ran.some(r => r.args[3] === "models"));
+  assert.ok(herdr.actions.has("ws-agents-task-nova") && herdr.actions.has("ws-agents-task-other"));
+  assert.ok(!herdr.actions.has("ws-agents-commit-nova") && !herdr.actions.has("ws-agents-commit-other"));
+  assert.ok(!(await settings.click("ws-agents-commit-claude")).includes(reason));
+  assert.ok((await settings.click("ws-agents-commit-none")).includes(reason));
+  const { d, click, ran } = await projectDialog(NewTask, { task }, () => assert.fail("no model query"));
+  assert.deepEqual(await d.argv(), ["nova-cli"]);
+  await click("ws-task-start-other");
+  assert.deepEqual(await d.argv(), ["other"]);
+  assert.ok(!ran.some(r => ["models", "argv"].includes(r.args[3])));
+});
+
+test("an agent without Task cannot be selected even as a saved default", async () => {
+  const specs = agentSpecs(), nova = specs.find(s => s.key === "nova");
+  nova.roles = ["bot"];
+  nova.unavailable.task = "Choose another agent or Terminal for this task.";
+  for (const View of [NewTask, Composition]) {
+    const { d, draw } = await projectDialog(View, { task: { agent: "nova" } }, () => assert.fail("no model query"), specs);
+    assert.ok(draw().includes(nova.unavailable.task));
+    assert.ok(!herdr.actions.has(View === NewTask ? "ws-task-start-nova" : "ws-agents-task-nova"));
+    if (View === NewTask) assert.equal(await d.argv(), null);
+  }
+});
+
+test("New task restores the project profile after switching agents even when the SSH model query fails", async () => {
+  const task = { agent: "codex", model: "custom", effort: "old" };
+  const argv = ["-agent", "codex", "-model", "custom", "-effort", "old", "--", "codex"];
+  const { d, ran, draw, click } = await projectDialog(NewTask, { task }, () => {
+    throw new Error("Connection lost");
+  });
+  assert.match(draw(), /Couldn’t load models on vps\.[\s\S]*Connection lost/);
+  assert.deepEqual(await d.argv(), argv);
+  assert.match(await click("ws-task-start-other"), /Effort is managed by this agent\./);
+  assert.deepEqual(await d.argv(), ["other"]);
+  for (const key of ["terminal", "claude"]) {
+    await click("ws-task-start-" + key);
+    assert.deepEqual(await d.argv(), key === "terminal" ? null : ["claude"]);
+    const text = await click("ws-task-start-codex");
+    assert.deepEqual(d.fields.profile, task);
+    assert.match(text, /the project's agent[\s\S]*custom[\s\S]*old/);
+    assert.deepEqual(await d.argv(), argv);
+  }
+  assert.deepEqual(ran.filter(r => r.args[3] === "models").map(r => [r.on, ...r.args]), [
+    ["vps", "-C", "/srv/shop", "agent", "models", "-agent", "codex", "-json"],
+    ["vps", "-C", "/srv/shop", "agent", "models", "-agent", "claude", "-json"],
+  ]);
+});
+
+test("commit messages come from the project's commit agent, its task agent, then the default one; else the text says what to choose", () => {
+  const specs = agentSpecs(), claude = { agent: "claude" }, nova = { agent: "nova" };
+  const problem = (agents, preferred = null, known = null) => commitProblem({ agents, specs, known }, preferred);
+  for (const ok of [problem({ commit: claude }), problem({ task: claude }), problem({}, "codex"), problem({ commit: claude, task: nova }, "nova"),
+    problem({}, "codex", [{ key: "codex", installed: true }])]) assert.equal(ok, "");
+  const where = /Choose one in “ws: Repositories…” → Agents → Commit messages\.$/;
+  for (const none of [problem({}), problem({}, "codex", [{ key: "codex", installed: false }])]) {
+    assert.match(none, /^No agent writes commit messages yet\./);
+    assert.match(none, where);
+  }
+  for (const [text, name] of [[problem({ task: nova }, "claude"), "Nova"], [problem({}, "nova"), "Nova"], [problem({}, "other"), "other"]]) {
+    assert.ok(text.startsWith(name + " can’t write commit messages."), text);
+    assert.match(text, where);
+  }
+});
+
+// spaceDialog is New space on vps; init answers ws init -dry-run, agents are the profiles .ws.json has.
+function spaceDialog({ init, agents = {}, props = {}, preferred = null, fail = "" }) {
+  const root = "/srv/shop", specs = agentSpecs();
+  herdr.known = async () => specs.map((s) => ({ ...s, installed: true }));
+  const ran = fakeExec(([, , cmd, sub]) => {
+    if (cmd === fail) throw new Error("Connection lost");
+    if (cmd === "init" && sub === "-dry-run") return init;
+    if (cmd === "agent") return sub === "ls" ? specs : { models: [{ id: "haiku", name: "Haiku" }] };
+    return { root, agents };
+  });
+  herdr.shared["agents.default"] = preferred;
+  herdr.machines = [{ name: "vps", layout: "ready" }];
+  herdr.props = { dir: root, machine: "vps", overlay: "9", ...props };
+  herdr.ran = [];
+  herdr.closed = [];
+  const handle = { focus() {}, is_focused: () => false };
+  const cx = { spawn(fn) { fn(this); }, notify() {}, focus_handle: () => handle };
+  const d = new NewSpace(handle);
+  const draw = () => { herdr.actions = new Map(); herdr.tips = new Map(); d.render(); };
+  const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); draw(); };
+  return { d, cx, ran, settle, opened: () => herdr.ran.filter((r) => r.name === "space.new").map((r) => r.args.folder),
+    async click(id) { draw(); assert.ok(herdr.actions.has(id), id); herdr.actions.get(id)({}, cx); await settle(); } };
+}
+const MONO = { kind: "repo", dir: "/srv/shop", mono: { name: "shop", url: "", copy: [] } };
+const PROJECT = { kind: "project", dir: "/srv/shop", root: "/srv/shop", project: "shop" };
+
+test("a new project asks for its agents before its space opens; Save waits for a choice and says so", async () => {
+  const s = spaceDialog({ init: MONO, preferred: "claude" });
+  await s.click("ws-space-next");
+  await s.click("ws-space-make");
+  assert.equal(s.d.step, "agents");
+  assert.deepEqual(s.opened(), []);
+  assert.ok(!herdr.actions.has("ws-space-agents-save"));
+  assert.equal(herdr.tips.get("ws-space-agents-save"), "Choose an agent above, or press Skip");
+  await s.click("ws-agents-commit-claude");
+  s.d.agents.fields.commit.choose("model", "haiku", s.cx);
+  await s.click("ws-space-agents-save");
+  assert.deepEqual(s.ran.filter((r) => r.args[3] === "agents").map((r) => [r.on, ...r.args]), [
+    ["vps", "-C", "/srv/shop", "repo", "agents", "-commit", '{"agent":"claude","model":"haiku"}'],
+  ]);
+  assert.deepEqual(s.opened(), ["/srv/shop"]);
+  assert.deepEqual(herdr.closed, ["9"]);
+});
+
+test("Skip opens the new project's space without agents; a space already there only closes the dialog", async () => {
+  for (const [props, opened] of [[{}, ["/srv/shop"]], [{ create: false }, []]]) {
+    const s = spaceDialog({ init: MONO, props });
+    await s.click("ws-space-next");
+    await s.click("ws-space-make");
+    await s.click("ws-space-agents-skip");
+    assert.deepEqual(s.opened(), opened);
+    assert.deepEqual(herdr.closed, ["9"]);
+    assert.ok(!s.ran.some((r) => r.args[3] === "agents"));
+  }
+});
+
+test("an existing project asks for agents only when none can write commit messages", async () => {
+  for (const [options, asks] of /** @type {[any, boolean][]} */ ([[{}, true], [{ agents: { task: { agent: "nova" } } }, true],
+    [{ agents: { commit: { agent: "claude" } } }, false], [{ preferred: "claude" }, false], [{ fail: "repo" }, false]])) {
+    const s = spaceDialog({ init: PROJECT, ...options });
+    await s.click("ws-space-next");
+    assert.equal(s.d.step, asks ? "agents" : "folder", JSON.stringify(options));
+    assert.deepEqual(s.opened(), asks ? [] : ["/srv/shop"], JSON.stringify(options));
+  }
+});
+
+test("✦ Generate is off until an agent can write commit messages, and its tooltip says what to do", async () => {
+  const { Drafts } = await import("./drafts.js");
+  const { InputState } = await import("gpui-base");
+  const drafts = new Drafts(Object.fromEntries(["commit", "tagName", "tagMessage", "origin"].map((n) => [n, InputState.new()])));
+  herdr.shared = {};
+  let agents = {}, broken = false;
+  const asked = [];
+  const cx = { spawn(fn) { fn(this); }, notify() {} };
+  const nav = new Nav({ dir: "/shop", machine: null, inTask: false, drafts, close() {}, call: async () => ({ ok: true }), ws: async (args) => {
+    asked.push(args[0]);
+    if (args[0] === "changes") return { files: [{ path: "a.js", index: "M", worktree: "" }], branch: "main" };
+    if (broken && args[0] === "repo") throw new Error("boom");
+    if (args[0] === "message") return { message: "Add a", profile: agents.commit };
+    return args[0] === "repo" ? { agents } : agentSpecs();
+  } }, Nav.repo("api", false), cx);
+  const draw = async () => {
+    for (let i = 0; i < 2; i++) {
+      herdr.actions = new Map();
+      herdr.tips = new Map();
+      nav.render(cx);
+      if (!i) for (let j = 0; j < 5; j++) await new Promise((r) => setImmediate(r));
+    }
+    return { on: herdr.actions.has("ws-commit-generate"), tip: herdr.tips.get("ws-commit-generate") };
+  };
+  let g = await draw();
+  assert.equal(g.on, false);
+  assert.match(g.tip, /^No agent writes commit messages yet\. Choose one in “ws: Repositories…”/);
+  const reads = () => asked.filter((a) => a === "repo").length;
+  await draw();
+  assert.equal(reads(), 1, "asked once, not on every redraw");
+  // A dialog saved the project's agents: the button follows without ↻.
+  agents = { commit: { agent: "claude" } };
+  herdr.shared["ws.compose.at"] = 1;
+  g = await draw();
+  assert.equal(g.on, true);
+  herdr.actions.get("ws-commit-generate")({}, cx);
+  await draw();
+  assert.equal(nav.inputs.commit.value(), "Add a");
+  broken = true;
+  herdr.shared["ws.compose.at"] = 2;
+  g = await draw();
+  assert.equal(g.on, false);
+  assert.match(g.tip, /boom\. Press ↻ to try again\.$/);
+  broken = false;
+  herdr.actions.get("ws-reload")({}, cx);
+  assert.equal((await draw()).on, true);
+});
+
 test("a new space goes to another machine Herdr reaches, and Browse… lists that machine's folders", async () => {
   herdr.machines = [{ name: null, layout: "ready" }, { name: "vps", layout: "ready" }, { name: "old", layout: "unavailable" }];
   herdr.props = { dir: "/Users/me/Work" };
-  const { NewSpace } = await import("./space.js");
   const dialog = new NewSpace({ focus() {} });
   assert.deepEqual(dialog.reachable(), [null, "vps"], "a machine Herdr cannot reach is not offered");
   const f = fakeCx();
@@ -127,7 +459,6 @@ test("a folder opened without ws on another machine is made absolute there first
   herdr.machines = [{ name: "vps", layout: "ready" }];
   herdr.props = { dir: "~/shop", machine: "vps" };
   herdr.ran = [];
-  const { NewSpace } = await import("./space.js");
   const dialog = new NewSpace({ focus() {} });
   const ran = [];
   herdr.exec = async (cmd, argv, options = {}) => {
@@ -147,7 +478,6 @@ test("a folder opened without ws on another machine is made absolute there first
 test("a listing that comes after the path was typed over keeps the typed path; one after another machine was picked does not land", async () => {
   herdr.machines = [{ name: "vps", layout: "ready" }, { name: "box", layout: "ready" }];
   herdr.props = { dir: "~", machine: "vps" };
-  const { NewSpace } = await import("./space.js");
   const dialog = new NewSpace({ focus() {} });
   let answer;
   herdr.exec = (_cmd, argv) => {
@@ -169,6 +499,23 @@ test("a listing that comes after the path was typed over keeps the typed path; o
   await f.done();
   assert.equal(dialog.error, null, "vps's failure does not show once box is picked");
   assert.equal(dialog.listingBusy, false);
+});
+
+test("Repos reserves its measured width plus a 4px gap before Bots", async () => {
+  const { default: WsGit } = await import("./main.js");
+  const button = Object.create(WsGit.prototype);
+  herdr.ran = [];
+  button.fitBlock(71.5);
+  button.fitBlock(80);
+  assert.deepEqual(herdr.ran, [
+    { name: "layout.resize", args: { id: "ws-button", px: 76 } },
+    { name: "layout.resize", args: { id: "ws-button", px: 84 } },
+  ]);
+});
+
+test("the Repos block starts at 76px before measurement", () => {
+  const layout = JSON.parse(readFileSync(new URL("../../layouts/herdr-ws.json", import.meta.url), "utf8"));
+  assert.equal(findNode(layout, "ws-button").size.px, 76);
 });
 
 // reposPanel is the Repos panel with its runs held back until the test answers them.
@@ -247,6 +594,7 @@ test("a run that waited for a locked key opens the passphrase dialog, and runs a
   runs[1].answer("api: error: git pull (in /shop/api): the SSH key /home/me/.ssh/id_rsa was not unlocked within 10s: its agent asks\n", 1);
   await settle();
   assert.equal(herdr.overlays.length, 1);
+  assert.equal(herdr.overlays[0].height, undefined);
   assert.deepEqual(herdr.overlays[0].props, { view: "unlock", machine: "vps", key: "/home/me/.ssh/id_rsa", again: { dir: "/shop", op: "pull" } });
   runs[2].answer(report("/shop"));
   await settle();
@@ -336,7 +684,6 @@ test("what a push left behind prints is not the next place's; its failure is sti
 
 test("the texts typed for a repository stay with it: another machine's, project's or repository's fields have their own", async () => {
   const { Drafts } = await import("./drafts.js");
-  const { Nav } = await import("./history.js");
   const { InputState } = await import("gpui-base");
   const names = ["commit", "tagName", "tagMessage", "origin"];
   const drafts = new Drafts(Object.fromEntries(names.map((n) => [n, InputState.new()])));

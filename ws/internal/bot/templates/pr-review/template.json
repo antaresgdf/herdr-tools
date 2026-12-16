@@ -1,0 +1,10 @@
+{
+  "name": "PR review",
+  "description": "Choose a GitHub repo in chat. Check hourly for review requests sent directly to you.",
+  "requirements": [
+    { "name": "GitHub CLI", "check": "gh auth status", "hint": "Install gh and run gh auth login." }
+  ],
+  "questions": "which GitHub repository to review. Set the shell variable repo to the verified OWNER/REPO",
+  "rule": "a_prreview",
+  "filter": "-precheck \"gh pr list --repo '$repo' --state open --search 'user-review-requested:@me' --json number,url,headRefOid --jq '.[] | [.number,.url,.headRefOid] | @tsv'\""
+}

@@ -8,6 +8,8 @@ export const MODS = Object.freeze({
   wsGit: "ws-git",
   agents: "herdr-agents",
   sidebar: "sheet-side-ws",
+  bots: "herdr-bots",
+  tabs: "sheet-tabs-ws",
 });
 
 // Block ids in layouts/herdr-ws.json that mods show, resize or select.
@@ -18,11 +20,26 @@ export const BLOCKS = Object.freeze({
   reposButton: "ws-button",
   panel: "panel", // the column the panels share; hidden when no panel shows
   panelBody: "panel-body", // the stack of panels inside it
+  botsPanel: "bots",
+  tabsRow: "tabs-row",
+  botsTabs: "bots-tabs",
+  botsButton: "bots-button",
+  mainStack: "main-stack",
+  main: "main",
+  botArea: "bot-area",
+  botTerm: "bot-term",
+  botCode: "bot-code",
+  botChat: "bot-chat",
 });
 
 export const KEYS = Object.freeze({
   // The panel buttons the tab strip shows, in order (Herdr's own key).
   panels: "workspace.panels",
+  codeFiles: "code.files", // editor state by pane
+  botsTabs: "bots.tabs", // [{terminal | path | owner + conversation, title}]
+  botsTab: "bots.tab", // selected terminal address, local path or conversation key
+  botsSpace: "bots.space", // space focus before entering the bot area
+  botsNext: "bots.next", // steps waiting for the editor's approval
   // The sidebar records each space's ws project: {spaceId: {project, task, group}}.
   wsSpaces: "ws.spaces",
   // When a project's repositories last changed (ws-git), so the sidebar checks again.

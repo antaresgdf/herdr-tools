@@ -1,3 +1,4 @@
+// Generated from shared/diff.js by tools/sync-shared.mjs: edit that file, then run make sync-shared.
 // A read-only unified diff view: numbered, colored rows in a virtual list, so
 // only the rows on screen are drawn. Its rules follow Herdr's Changes panel
 // (mods/changes), which keeps them private to that mod.

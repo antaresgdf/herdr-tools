@@ -6,7 +6,10 @@
 //   - a folder without git, or one that does not exist, gets a new project:
 //     a monorepo (git init or a clone) or a multi-repo one (clones and new
 //     repositories), with an empty first commit (`ws init -create`).
-// A project, a task, or a checkout that cannot be a project opens at once.
+// Then the project's agents: who starts in its tasks and writes its commit
+// messages (`ws repo agents`); Skip leaves them for the Repositories dialog.
+// A project or a task opens at once when an agent can write its commit
+// messages, else after that step; a checkout that cannot be a project opens at once.
 //
 // props: machine (null: this computer), dir (the folder to start from),
 // create (false: only make the folder a project, for a space already there).
@@ -14,13 +17,15 @@
 // that machine's folders (herdr-tools fs ls), as the system's picker cannot.
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { run, props, closeOverlay, openOverlay, theme, pickFolder, home, spaces, setShared, machines } from "herdr";
-import { ws, json, failure, failureOn, base, words, unwords, explain } from "./ws.js";
+import { props, closeOverlay, openOverlay, theme, pickFolder, home, spaces, shared, setShared, machines } from "herdr";
+import { onMain } from "./navigation.js";
+import { ws, wsJSON, json, failure, failureOn, base, words, unwords, explain } from "./ws.js";
 import { tool } from "./env.js";
 import { execOn } from "./machines.js";
 import { button, checkbox, spinner, note, field, tabs } from "./ui.js";
 import { spaceDialog } from "./dialogs.js";
-import { machineChoices } from "./catalog.js";
+import { ProjectAgents, commitProblem, readAgents } from "./profiles.js";
+import { DEFAULT, machineChoices } from "./catalog.js";
 import { KEYS } from "./contracts.js";
 
 // Shared: a project's composition changed; the sidebar reads where spaces are again.
@@ -38,9 +43,11 @@ export function openNewSpace(options) {
 export function showSpace(name, dir, machine, argv) {
   const space = spaces().find((s) => (s.machine ?? null) === (machine ?? null) && s.folder === dir);
   if (space) {
-    run("space.select", { id: space.id });
-    if (argv) run("tab.new", { space: space.id, argv });
-  } else run("space.new", { name, folder: dir, machine: machine ?? "", ...(argv ? { argv } : {}) });
+    const steps = [];
+    steps.push(["space.select", { id: space.id }]);
+    if (argv) steps.push(["tab.new", { space: space.id, argv }]);
+    onMain(...steps);
+  } else onMain(["space.new", { name, folder: dir, machine: machine ?? "", ...(argv ? { argv } : {}) }]);
 }
 
 export class NewSpace {
@@ -57,6 +64,7 @@ export class NewSpace {
     this.repos = []; // {name, url, hint, on, setup: InputState, copy: Map}
     this.link = new Map();
     this.copy = new Map();
+    this.agents = /** @type {ProjectAgents | null} */ (null); // the agents step
     // The new project of a folder without git.
     this.layout = "mono";
     this.firstCommit = true;
@@ -116,6 +124,7 @@ export class NewSpace {
   }
 
   close() {
+    this.agents?.close();
     closeOverlay(props().overlay);
   }
 
@@ -175,7 +184,7 @@ export class NewSpace {
         const r = await ws(dir, ["init", "-dry-run", "-json"], { on: this.machine });
         const out = r.code === 0 ? json(r) : null;
         if (out === null) this.error = failureOn(r, this.machine);
-        else this.scanned(out);
+        else await this.scanned(out, cx);
       } catch (e) {
         this.error = explain(e.message, this.machine);
         this.unstarted = true;
@@ -185,7 +194,7 @@ export class NewSpace {
     });
   }
 
-  scanned(report) {
+  async scanned(report, cx) {
     const repoOf = (r) => ({
       name: r.name, url: r.url, hint: r.hint, on: true,
       setup: InputState.new({ value: unwords(r.setup), placeholder: "Setup of a new worktree, such as npm ci" }),
@@ -205,7 +214,11 @@ export class NewSpace {
       this.clone.focus();
       return;
     } else if (this.create) {
-      this.open(report.dir);
+      // The step only offers a choice: a failed check does not keep the space from opening.
+      const info = report.kind === "project"
+        ? await readAgents((args) => wsJSON(report.root, args, { on: this.machine }), this.machine).catch(() => null) : null;
+      if (info && commitProblem(info, /** @type {string | null} */ (shared(DEFAULT)))) this.chooseAgents(report.root, info.agents, cx);
+      else this.open(report.dir);
       return;
     } else {
       this.error = report.kind === "project"
@@ -214,6 +227,42 @@ export class NewSpace {
       return;
     }
     this.handle.focus(); // Esc goes back to the folder
+  }
+
+  // chooseAgents is the last step, with the project at root made.
+  chooseAgents(root, agents, cx) {
+    this.agents = new ProjectAgents(cx, root, this.machine);
+    this.agents.sync(cx, agents);
+    this.agents.load(cx);
+    this.step = "agents";
+    this.handle.focus();
+  }
+
+  saveAgents(cx) {
+    if (this.busy) return;
+    this.busy = "Saving the agents…";
+    this.error = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        const r = await ws(this.agents.root, this.agents.saveArgs(), { on: this.machine });
+        if (r.code !== 0) this.error = failureOn(r, this.machine);
+        else {
+          setShared(COMPOSE_CHANGED, Date.now());
+          this.finish();
+        }
+      } catch (e) {
+        this.error = explain(e.message, this.machine);
+      }
+      this.busy = null;
+      cx.notify();
+    });
+  }
+
+  // finish leaves the agents step: the project is there, whatever was chosen.
+  finish() {
+    if (this.create) this.open(this.report.dir);
+    else this.close();
   }
 
   open(dir) {
@@ -265,8 +314,8 @@ export class NewSpace {
           this.error = failureOn(r, this.machine);
         } else {
           setShared(COMPOSE_CHANGED, Date.now());
-          if (this.create) this.open(dir);
-          else this.close();
+          const made = json(r);
+          this.chooseAgents(made.root, made.agents, cx);
         }
       } catch (e) {
         this.error = explain(e.message, this.machine);
@@ -287,13 +336,15 @@ export class NewSpace {
     const title = this.step === "repos" ? `Make ${base(this.report.dir)} a multi-repo project`
       : this.step === "mono" ? `Make ${base(this.report.dir)} a monorepo project`
       : this.step === "new" ? `New project in ${base(this.report.dir)}`
+      : this.step === "agents" ? `Agents of ${base(this.agents.root)}`
       : this.create ? "New space" : "Make a ws project";
     const body = this.step === "repos" ? this.reposStep(t) : this.step === "mono" ? this.monoStep(t)
-      : this.step === "new" ? this.newStep(t) : this.folderStep(t);
+      : this.step === "new" ? this.newStep(t) : this.step === "agents" ? this.agentsStep(t) : this.folderStep(t);
     return v_flex().id("ws-space").track_focus(this.handle)
       .on_key_down((e, cx) => {
         if (e.key !== "escape") return;
         if (this.step === "folder") this.close();
+        else if (this.step === "agents") { if (!this.busy) this.finish(); }
         else this.back();
         cx.stop_propagation();
         cx.notify();
@@ -306,7 +357,7 @@ export class NewSpace {
       .child(body)
       .when(Boolean(this.busy), (el) => el.child(h_flex().gap(6).items_center().role("status").child(spinner(t)).child(note(t, this.busy, t.working))))
       .when(Boolean(this.error), (el) => el.child(div().role("alert").child(note(t, this.error, t.blocked))))
-      .child(this.step === "folder" ? this.folderButtons(t) : this.reposButtons(t));
+      .child(this.step === "folder" ? this.folderButtons(t) : this.step === "agents" ? this.agentsButtons(t) : this.reposButtons(t));
   }
 
   folderStep(t) {
@@ -399,6 +450,24 @@ export class NewSpace {
       .child(checkbox(t, "ws-space-first-commit", "Give new repositories an empty first commit", this.firstCommit,
         (value) => { this.firstCommit = value; }))
       .child(note(t, "Tasks branch from a commit: a repository without one cannot get tasks until its first commit.", t.dim));
+  }
+
+  agentsStep(t) {
+    return v_flex().id("ws-space-body").flex_1().min_h(0).gap(6).overflow_y_scroll()
+      .child(note(t, this.agents.root, t.dim))
+      .child(note(t, "Choose who works in this project. ✦ Generate stays off until an agent can write commit messages.", t.dim))
+      .child(this.agents.render(t));
+  }
+
+  agentsButtons(t) {
+    const busy = Boolean(this.busy);
+    const none = this.agents.changed().length === 0;
+    return h_flex().gap(8).items_center()
+      .child(div().flex_1())
+      .child(button(t, "ws-space-agents-skip", "Skip", () => this.finish(),
+        { disabled: busy, tooltip: "Choose later in “ws: Repositories…” → Agents" }))
+      .child(button(t, "ws-space-agents-save", this.create ? "Save and open" : "Save", (_e, cx) => this.saveAgents(cx),
+        { kind: "primary", disabled: busy || none, tooltip: none ? "Choose an agent above, or press Skip" : undefined }));
   }
 
   // whyNot says why the project cannot be made yet, or "".

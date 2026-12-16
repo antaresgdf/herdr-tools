@@ -11,6 +11,7 @@ import { currentPlatform } from "./dist.mjs";
 import { INSTALL, installArgs } from "../shared/bootstrap.js";
 
 const sha = (path) => createHash("sha256").update(readFileSync(path)).digest("hex");
+const clis = ["ws", "herdr-agents", "herdr-bots", "herdr-tools", "rg"];
 
 function fakeDist() {
   const base = mkdtempSync(join(tmpdir(), "herdr-install-"));
@@ -68,7 +69,7 @@ test("the script does nothing when the named version is the one in use", () => {
   const current = join(base, "home/.local/share/herdr-tools/current");
   mkdirSync(join(current, "bin"), { recursive: true });
   writeFileSync(join(current, "release.json"), `{\n  "version": "9.9.9"\n}\n`);
-  for (const c of ["ws", "herdr-agents", "herdr-tools", "rg"]) writeFileSync(join(current, "bin", c), "", { mode: 0o755 });
+  for (const c of clis) writeFileSync(join(current, "bin", c), "", { mode: 0o755 });
   const r = install(base, installArgs({ url: dist, sums, version: "9.9.9" }));
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stderr, /9\.9\.9 is installed/);
@@ -78,12 +79,12 @@ test("the script does nothing when the named version is the one in use", () => {
 });
 
 test("the script installs the version in use again when one of its CLIs is gone", () => {
-  for (const gone of ["ws", "herdr-agents", "herdr-tools", "rg"]) {
+  for (const gone of clis) {
     const { base, dist, record, sums } = fakeDist();
     const current = join(base, "home/.local/share/herdr-tools/current");
     mkdirSync(join(current, "bin"), { recursive: true });
     writeFileSync(join(current, "release.json"), `{\n  "version": "9.9.9"\n}\n`);
-    for (const c of ["ws", "herdr-agents", "herdr-tools", "rg"]) if (c !== gone) writeFileSync(join(current, "bin", c), "", { mode: 0o755 });
+    for (const c of clis) if (c !== gone) writeFileSync(join(current, "bin", c), "", { mode: 0o755 });
     const r = install(base, installArgs({ url: dist, sums, version: "9.9.9" }));
     assert.equal(r.status, 0, r.stderr);
     assert.ok(existsSync(record), `${gone} comes back`);

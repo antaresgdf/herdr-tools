@@ -2,7 +2,7 @@
 // props().view:
 //   "panel"    the side panel: Files, Search, Problems, References (panel.js)
 //   "button"   the Files button in the tab row, beside Repos
-//   "editor"   one open file in its own Herdr tab: editor and viewers (editor.js)
+//   "editor"   a space tab or the bot area's file (editor.js)
 //   "picker"   Quick Open: files, lines, symbols (picker.js)
 //   "menu", "confirm", "prompt", "compare"   dialogs (dialogs.js)
 // Language features come from the language-server daemon (lspd), on this computer.
@@ -17,18 +17,9 @@ import { Dialog } from "./dialogs.js";
 import { showPanel, PANEL_BLOCK, spaceOf, workspaceOf } from "./context.js";
 import { icon } from "./widgets.js";
 import { BLOCKS, KEYS, MODS } from "./contracts.js";
+import { botView, findNode } from "./area.js";
 
 const BUTTON_BLOCK = BLOCKS.codeButton;
-
-function findNode(node, id) {
-  if (!node || typeof node !== "object") return null;
-  if (node.id === id) return node;
-  for (const child of node.children ?? []) {
-    const found = findNode(child, id);
-    if (found) return found;
-  }
-  return null;
-}
 
 class Button {
   constructor(cx) {
@@ -55,8 +46,11 @@ class Button {
   }
 
   async command(command) {
+    const view = botView(layout());
+    if (view && command === "close") return run(`${MODS.bots}.close`);
     const pane = panes().find((p) => p.pane === focused()?.pane);
-    if (pane?.mod === MODS.code && command !== "explorer" && command !== "problems") return;
+    const editor = view ? view === BLOCKS.botCode : pane?.mod === MODS.code;
+    if (editor && command !== "explorer" && command !== "problems") return;
     if (command === "explorer") {
       if (panelShown()) run("layout.hide", { id: BLOCKS.panel });
       else showPanel("files");
@@ -73,7 +67,7 @@ class Button {
         return;
       }
       if (!ws) return;
-      openOverlay({ mod: MODS.code, kind: "dialog", width: 640, height: 440,
+      openOverlay({ mod: MODS.code, kind: "dialog", width: 640,
         props: { view: "picker", prefix: command === "symbols" ? "#" : "", space: space.id, machine: ws.machine, root: ws.root, path: null, lsp: false } });
     }
   }
@@ -116,7 +110,7 @@ export default class Code extends View {
     const view = props()?.view ?? "panel";
     if (view === "panel") this.impl = new Panel(cx);
     else if (view === "button") this.impl = new Button(cx);
-    else if (view === "editor") this.impl = typeof props().path === "string" ? new FileView(cx) : new NoFile();
+    else if (view === "editor") this.impl = props().bot || typeof props().path === "string" ? new FileView(cx) : new NoFile();
     else if (view === "picker") this.impl = new Picker(cx);
     else if (view === "diagram") this.impl = new DiagramViewer(cx);
     else this.impl = new Dialog(cx);

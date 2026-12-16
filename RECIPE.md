@@ -3,7 +3,8 @@
 Herdr as a place to work on code with agents: a sidebar that groups spaces by
 `ws` project and task, a code editor whose files open as Herdr tabs beside the
 terminals and agents, a Repos panel that stages, commits and shows history and
-diffs without a terminal, and plan limits and token use of Claude Code and Codex.
+diffs without a terminal, plan limits and token use, and local Claude Code and
+Codex [bots](docs/bots.md) with memory and automations.
 A `ws` task is a branch with its own worktree in every repository of a project,
 and its own space with an agent in it.
 
@@ -15,11 +16,10 @@ and its own space with an agent in it.
   the top bar (46px), then Spaces grouped by ws project, each project's tasks
   under it with a branch mark, and Agents below; under them a 60px strip of
   plan limits (`herdr-agents`, view `usage`) and the 32px footer.
-- **Tab row, 46px:** Herdr's tabs (`sheet-tabs-ws`, a clone of `sheet-tabs`), then
-  a **Files** button (`code`) and a **Repos** button (`ws-git`), each sized to fit.
-- **The sheet:** the active tab's panes with 8px margins, and on the right a
-  368px panel column that stacks the Files panel (`code`) and the Repos panel
-  (`ws-git`); the buttons show and hide it.
+- **Tab row, 46px** with space tabs (`sheet-tabs-ws`, a fork of `sheet-tabs`),
+  a separate group of bot tabs, then **Files**, **Repos** and **Bots**.
+- **The sheet** shows the active space tab's panes or a bot terminal or file.
+  The buttons toggle a 368px panel column on the right.
 - **Files panel:** Files (tree with git status colors), Search (ripgrep),
   Problems and References from language servers.
 - **Editor tabs:** each open file is a Herdr tab with the `code` mod as its only
@@ -30,8 +30,10 @@ and its own space with an agent in it.
   A repository opens on Changes (stage, discard, commit, a generated commit
   message), History with its graph, Branches, Tags. A file's diff opens in a tab
   of the space, one diff tab per space.
-- **Dialogs:** New task, Open task, New space, Repositories (add, clone, remove,
-  check and fix a project), Agents settings.
+- **Bots panel** with Home Chat, items, questions in Needs you and results in
+  Inbox. A bot can work on a schedule, on Herdr events or when a PR needs attention.
+- **Dialogs** include New task, Open task, New space, Repositories (add, clone,
+  remove, check and fix a project), Agents settings, New bot and Bots settings.
 
 ## How it behaves
 
@@ -48,26 +50,41 @@ and its own space with an agent in it.
   through `herdr-tools install -on`.
 - The Repos panel refreshes every 10 seconds while shown; it keeps what it shows
   while a tab without a terminal (a file, a diff) has the keyboard.
+- The layout starts a local Bots daemon in an `hc` terminal. Bot tabs leave the
+  space and its Files and Repos context in place. Closing a bot tab leaves the
+  terminal running except for the temporary **Connect…** terminal.
+  Nightly memory reviews appear in Inbox with Diff and Undo
+  when files change.
 
 ## Built from
 
 - Layout `layouts/herdr-ws.json`, a clone of Herdr's `main`: root row of
-  `sidebar` (column) and `work` (column: `tabs-row`, `work-body` with the `main`
-  tab block and the `panel` column whose `panel-body` stack holds `code` and
-  `ws-git`).
-- Mods: `code`, `ws-git`, `herdr-agents`, `sheet-side-ws`, `sheet-tabs-ws`,
-  `new-menu-ws`; the shipped `sheet-pane` draws pane headers. Modules several
-  mods share are copies of `shared/` (header line `// Generated from shared/…`).
-- Programs the mods run: the herdr-tools release (`ws`, `herdr-agents`,
+  `sidebar` and `work`. Below `tabs-row`, `main-stack` switches between `main`
+  and `bot-area`. The `panel-body` stack holds `code`, `ws-git` and `bots`.
+- The seven mods are `code`, `ws-git`, `herdr-agents`, `herdr-bots`,
+  `sheet-side-ws`, `sheet-tabs-ws` and `new-menu-ws`. The shipped `sheet-pane`
+  draws pane headers. Shared modules are copies of `shared/` with the header
+  `// Generated from shared/…`.
+- The mods run the herdr-tools release (`ws`, `herdr-agents`, `herdr-bots`,
   `herdr-tools`, `rg`, the language-server daemon on Node), `git`, `sh`, `hc`,
   `open` or `xdg-open`. `herdr-agents` reads the Claude Code and Codex sign-ins
   to ask `api.anthropic.com` and `chatgpt.com` for plan limits, and model prices
   from `raw.githubusercontent.com`.
-- `keys.json`: the editor's keys (`mod:code` section) and three global keys.
+- [keys.json](keys.json) holds [editor keys](docs/code.md#keys-in-the-editor)
+  (`mod:code`), three global keys (⇧⌘E, ⇧⌘F, ⇧⌘M) and the [layout keys](docs/bots.md#home-chat-and-tabs)
+  (`layout:herdr-ws`) for ⌘W, ⌘T, ⌘N, ⌃Tab, ⌃⇧Tab, ⇧⌘[ / ⇧⌘], ⌥⌘[ / ⌥⌘],
+  ⌘[ / ⌘], ⌘1–9 and ⌃1–9.
 
 ## Watch out
 
-- The clones and forks of shipped mods (`sheet-side-ws`, `sheet-tabs-ws`,
+- On upgrade, have the owner merge the new layout bindings into Herdr's
+  `keys.json` and keep `cmd-w` as `code.close` in `mod:code`. Without the new
+  bindings, ⌘W in the bot area closes the hidden space tab.
+- Bots run agents without a sandbox or per-action approvals. Let the owner
+  create bots and confirm trust and hooks. Bots log plain-text conversations
+  under `~/.local/share/herdr-bots/`, check plan limits and use `gh` to watch PRs.
+  Let the owner [connect Telegram](docs/bots.md#telegram) and confirm their own account if desired.
+- The forks of shipped mods (`sheet-side-ws`, `sheet-tabs-ws`,
   `new-menu-ws`) are made from Herdr 0.1.21's; another Herdr version may change
   the shipped mods they copy.
 - Linux needs the system's git. macOS needs nothing: the release carries git
@@ -81,9 +98,9 @@ and its own space with an agent in it.
 
 ## Done when
 
-- `herdr-app check` passes for each of the six mods and `layout.switch
-  {name: "herdr-ws"}` shows the sidebar, the tab row with Files and Repos, and the
-  panel column.
+- `herdr-app check` passes for each of the seven mods and `layout.switch
+  {name: "herdr-ws"}` shows the sidebar and the tab row with Files, Repos and Bots.
+  The Bots button opens the panel with Bots and Inbox.
 - Within a minute of the first start, `herdr-tools doctor` reports the release
   and every CLI as ok.
 - In a git checkout, Repos shows its branch; a click on a changed file opens its

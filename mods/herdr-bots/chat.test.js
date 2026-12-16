@@ -1,0 +1,902 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { registerHooks } from "node:module";
+import "../../tools/fakes/hooks.mjs";
+import { fake } from "../../tools/fakes/herdr.mjs";
+import { tabId, notices, parseStatus, updated } from "./state.js";
+import { decode, readPage, transcript } from "./transcript.js";
+
+const modules = {
+  herdr: `export const hc = () => {}, terminals = () => [], window = () => ({ visible:f.visible, platform:"macos" }),
+    layout = () => ({id:"main-stack",active:"bot-area",children:[{id:"bot-area",active:f.view}]}),
+    readTextFile = path => f.read(path), pickFiles = async () => f.picked, knownAgents = async () => f.known;`,
+  "gpui-kit": "export const div = f.element, image = f.element, svg = f.element;",
+  "gpui-base": `export const v_flex = f.element, h_flex = f.element, TextView = { markdown: (_, text) => f.element().child(text) };
+  export const Textarea = { new: f.element }, Popover = { new: f.element };
+  export const Scrollbar = { vertical: id => { f.bars.push(id); return f.element(); } };
+  export const ScrollHandle = { new: () => ({
+    offset() { return {y:this.y ?? 100}; }, viewport_size:()=>({height:100}), content_size:()=>({height:200}), release(){}, scroll_to_item(){}
+  }) };
+  import { InputState as Base } from "${new URL("../../tools/fakes/gpui-base.mjs", import.meta.url)}";
+  export class InputState extends Base {
+    release() { this.closed=true; }
+    on(key, fn) { if (key === "change") this.change = fn; }
+    set_value(text) { super.set_value(text); this.change?.({}, {notify(){}}); }
+  }
+  export const TextareaState = InputState;`,
+};
+fake.element = () => {
+  let id;
+  const el = new Proxy({}, { get: (_, key) => (value, fn) => {
+    if (key === "id") id = value;
+    if (key === "child" && typeof value === "string") fake.text.push(value);
+    if (key === "when" && value) fn(el);
+    if (key === "on_click") fake.clicks.set(id, value);
+    if (key === "min_h" && id?.startsWith("feed-")) fake.feedMin = value;
+    if (key === "overflow_y_scroll") fake.scrollers.push(id);
+    return el;
+  } });
+  return el;
+};
+registerHooks({ resolve(name, ctx, next) {
+  if (!(name in modules)) return next(name, ctx);
+  const file = new URL(`../../tools/fakes/${name}.mjs`, import.meta.url);
+  const source = `export * from "${file}"; const f = globalThis.__herdrFake; ${modules[name]}`;
+  return { shortCircuit: true, url: "data:text/javascript," + encodeURIComponent(source) };
+} });
+const { Chat, Conversation } = await import("./chat.js");
+const { summary, turnTitle } = await import("./transcript.js");
+const question = await import("./question.js");
+const { attach } = await import("./composer.js");
+const { Button, feed, command } = await import("./button.js");
+const { openChat, closeBot, closeTerminals } = await import("./open.js");
+const fixture = name => JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url)));
+const ok = value => ({ code: 0, stdout: JSON.stringify(value) });
+const flush = () => new Promise(resolve => setImmediate(resolve));
+const tab = { owner: "B", title: "Scout", conversation: "A" };
+const snap = { bot: "B", conversation: "A", run: "R", attempt: 1, through: "p1", revision: "D:01", state: "running",
+  canStop: true, diagnosis: { trusted: true }, queued: 0 };
+const cx = { notify() {}, spawn(fn) { fn(this); }, bind_keys(keys) { this.keys = keys; }, stop_propagation() {},
+  focus_handle: () => ({ focus() { fake.focusedCard = true; }, is_focused: () => true }), write_to_clipboard(text) { fake.copied = text; },
+  timer: { after(_ms, fn) { (cx.later ??= []).push(() => fn(cx)); }, every(ms, fn) { cx.tick = () => fn(cx); return { cancel() {} }; } } };
+function setup(handler = () => ok({})) {
+  const calls = [];
+  fake.visible = true;
+  fake.view = "bot-chat";
+  fake.ran = [];
+  fake.shared = { "bots.tabs": [tab], "bots.tab": tabId(tab) };
+  fake.read = async () => JSON.stringify(snap);
+  feed.stopped = false;
+  feed.unread.clear();
+  fake.exec = async (cmd, args) => {
+    if (args.at(-1) === "version") return ok(fixture("version"));
+    const flags = cmd === "sh" ? args.slice(4) : [cmd, ...args];
+    calls.push(flags);
+    return handler(flags);
+  };
+  const c = new Conversation(tab);
+  c.snapshot = snap;
+  c.through = snap.through;
+  return { calls, c };
+}
+
+function draw(c) {
+  fake.text = [];
+  fake.bars = [];
+  fake.scrollers = [];
+  fake.feedMin = undefined;
+  fake.clicks = new Map();
+  Chat.prototype.render.call({ current: c, asking: cx.focus_handle() }, {}, cx);
+  return fake.text;
+}
+
+test("reply files open and reveal their own run paths, removed files have no actions", async () => {
+  const { c, calls } = setup();
+  const files = ["1/report.pdf", "2/report.pdf"];
+  c.events = [{ event: "final", pos: "p1", run: "R", text: "", files }];
+  const text = draw(c);
+  assert.equal(text.filter(t => t === "report.pdf").length, 2);
+  assert.equal(text.filter(t => t === "Show in Finder").length, 2);
+  const path = "/Users/me/.local/share/herdr-bots/state/runs/R/files/2/report.pdf";
+  fake.clicks.get(path)({}, cx);
+  fake.clicks.get("reveal-" + path)({}, cx);
+  await flush();
+  assert.deepEqual(calls, [["open", path], ["open", "-R", path]]);
+  c.events[0].filesUnavailable = true;
+  assert.ok(draw(c).some(t => t.includes("report.pdf") && t.includes("removed")));
+  assert.ok(!fake.clicks.has(path) && !fake.clicks.has("reveal-" + path));
+});
+
+test("Go command receipts and journal link one message", async () => {
+  const { chat, send, page } = fixture("chat-commands");
+  const { events } = await readPage(async () => page, page.through);
+  assert.equal(events.length, 1);
+  assert.equal(events[0].bot, chat.bot);
+  assert.equal(events[0].conversation, chat.conversation);
+  assert.equal(send.conversation, chat.conversation);
+  assert.equal(events[0].run, send.id);
+  assert.equal(events[0].messageId, send.messageId);
+  assert.equal(events[0].text, "Hello");
+});
+
+test("chat sources expand the full prompt and omit the introduction", () => {
+  const { c } = setup();
+  c.events = [
+    { author: "job", kind: "start", text: "greeting instruction" },
+    { author: "schedule", automationName: "Standup", text: "Prepare report" },
+    { author: "event", text: "Project changed" },
+    { author: "worker", item: 12, text: "Checks passed" },
+    { author: "owner", item: 7, text: "Yes" },
+    { author: "owner", via: "telegram", text: "Hello" },
+    { author: "owner", via: "panel", text: "My draft" },
+  ].map((e, i) => ({ ...e, event: "message", pos: String(i) }));
+  const text = draw(c);
+  for (const title of ["Scheduled · Standup", "Event", "Worker report · #12", "Item · #7", "Telegram", "My draft"])
+    assert.ok(text.includes(title), title);
+  for (const e of c.events.slice(0, -1)) assert.ok(!text.includes(e.text));
+  fake.clicks.get("B/A/1")({}, cx);
+  assert.ok(draw(c).includes("Prepare report"));
+  fake.clicks.get("B/A/1")({}, cx);
+  assert.ok(!draw(c).includes("Prepare report"));
+});
+
+test("questions come one at a time, digits choose and the last answer sends them all", async () => {
+  const { c, calls } = setup();
+  const fields = ["First", "Second", "Third"].map(id => ({ id, question: id, options: [{ label: "Yes", description: "Approve" }, { label: "No" }], free: id === "Third" }));
+  fake.read = async () => JSON.stringify({ ...snap, questions: [{ questionId: "q", fields }] });
+  await c.update(() => true);
+  const q = c.question;
+  assert.ok(draw(c).includes("First") && !fake.text.includes("Second") && fake.text.includes("1 of 3") && fake.text.includes("Approve"));
+  assert.ok(!fake.clicks.has("send"), "the composer is still there");
+  cx.later = [];
+  fake.clicks.get("option-0")({}, cx);
+  assert.equal(q.index, 0);
+  cx.later.shift()();
+  assert.equal(q.index, 1);
+  // A changed mind within the pause keeps the question.
+  draw(c);
+  fake.clicks.get("option-1")({}, cx);
+  fake.clicks.get("option-1")({}, cx);
+  cx.later.shift()();
+  assert.equal(q.index, 1);
+  fake.clicks.get("step1")({}, cx);
+  assert.equal(q.index, 2);
+  q.fields[2].picked = "No";
+  q.fields[2].input.set_value("Maybe");
+  assert.deepEqual(question.answers(q.fields[2]), ["Maybe"]);
+  draw(c);
+  fake.clicks.get("answer")({}, cx);
+  assert.equal(q.index, 1, "the gap is shown before sending");
+  draw(c);
+  fake.clicks.get("option-0")({}, cx);
+  cx.later.shift()();
+  draw(c);
+  fake.clicks.get("answer")({}, cx);
+  await flush();
+  assert.deepEqual(JSON.parse(calls[0].at(-1)), { First: ["Yes"], Second: ["Yes"], Third: ["Maybe"] });
+});
+
+test("partial label appears only once the streaming turn ends", () => {
+  const { c } = setup();
+  const part = { event: "text", pos: "p1", run: "R", attempt: 1, itemId: "a", text: "One", partial: true };
+  c.events = [part];
+  c.snapshot = { ...snap, tail: { itemId: "a", text: " more", offset: 3 } };
+  assert.ok(draw(c).includes("One more"));
+  assert.ok(!fake.text.includes("Partial reply"));
+  c.events.push({ event: "final", pos: "p2", run: "R", attempt: 1, status: "interrupted", partial: true });
+  assert.ok(draw(c).includes("Partial reply"));
+});
+
+test("conversation keys include the owner, wait for the editor, close without Stop and remove only that bot", () => {
+  const { calls } = setup();
+  const other = { ...tab, owner: "C" }, file = { path: "/bot/notes" };
+  fake.shared["bots.tabs"].push(file, other);
+  fake.view = "bot-code";
+  fake.shared["bots.tab"] = file.path;
+  openChat({ id: "B", name: "Scout" }, "A");
+  assert.equal(fake.shared["bots.tab"], file.path);
+  assert.equal(fake.ran.at(-1).name, "code.leave");
+  assert.deepEqual(fake.shared["bots.next"].at(-2), ["layout.select", { stack: "bot-area", child: "bot-chat" }]);
+  fake.view = "bot-chat";
+  openChat({ id: "B", name: "Scout" }, "second");
+  closeBot("B/second");
+  closeTerminals([{}], "B");
+  assert.deepEqual(fake.shared["bots.tabs"], [file, other]);
+  assert.deepEqual(calls, []);
+  assert.ok(!fake.ran.some(r => r.name === "agent.focus"));
+});
+
+test("status without terminal or hooks keeps chat questions distinct from Items and opens the notification", () => {
+  setup();
+  const raw = fixture("status"), b = raw.bots[0];
+  delete b.chat;
+  delete b.running;
+  delete b.hooks;
+  Object.assign(b, { questions: 1, questionChats: ["new-r_2"], mainConversation: "home", workers: [], items: [], needsYou: 1 });
+  raw.bots = [b];
+  feed.status = parseStatus(JSON.stringify(raw), Date.parse(raw.daemon.tickAt));
+  const s = updated(feed.status, { bot: b.id, n: 1, ask: { askedAt: "2026-01-01", question: "When?" } });
+  assert.equal(s.needs, 2);
+  const notice = notices(s, []).fresh.find(n => n.key.startsWith("chat_"));
+  assert.ok(notice);
+  command(notice.key);
+  assert.equal(fake.shared["bots.tab"], b.id + "/new-r_2");
+  assert.deepEqual(fake.ran.at(-2).args, { stack: "bot-area", child: "bot-chat" });
+});
+
+test("large UTF-8 fragments span both page directions at one upper bound", async () => {
+  const text = "🙂".repeat(51200);
+  const a = '{"event":"final","text":"' + text.slice(0, 40000);
+  const b = text.slice(40000) + '"}';
+  const left = { pos: "p1", fragment: a, part: 1 };
+  const right = { pos: "p2", fragment: b, part: 2, last: true, offset: Buffer.byteLength(a) };
+  for (const after of [null, "p0"]) {
+    const calls = [];
+    const page = await readPage(async (through, before, from) => {
+      calls.push([through, before, from]);
+      return before || from === "p0" ? { through: "p3", events: [left], next: "p2", hasMore: true }
+        : { through: "p3", events: [right], first: "p2", hasOlder: true };
+    }, "p3", null, after);
+    assert.equal(page.events[0].text, text);
+    assert.equal(page.first, "p1");
+    assert.deepEqual(calls[1], ["p3", after ? null : "p2", after ? "p2" : undefined]);
+  }
+  assert.throws(() => decode([left, { ...right, offset: a.length }]), /Missing part/);
+  assert.throws(() => decode([left]), /Incomplete/);
+});
+
+const work = rows => rows.filter(r => r.event === "turn").map(r => r.details.map(e => e.text ?? summary(e.steps)));
+
+test("text, live tail, final, interrupted attempt and pending messages reconcile without duplicates", () => {
+  const event = { run: "R", attempt: 1, messageId: "m" };
+  const events = [{ ...event, event: "message", text: "Hi", author: "owner" },
+    { ...event, event: "text", text: "🌿", itemId: "a" }];
+  const live = { ...snap, tail: { itemId: "a", offset: 4, text: "hello" } };
+  const pending = new Map([["m", event], ["n", { messageId: "n", text: "next" }]]);
+  const rows = () => transcript(events, live, pending), shown = () => rows().filter(r => r.event !== "turn").map(r => r.text);
+  assert.deepEqual(shown(), ["Hi", "next"]);
+  assert.deepEqual(work(rows()), [["🌿hello"]]);
+  events.push({ ...event, event: "text", ...live.tail });
+  assert.deepEqual(work(rows()), [["🌿hello"]]);
+  events.push({ ...event, event: "final", text: "Done", status: "done" });
+  assert.deepEqual(shown(), ["Hi", "Done", "next"]);
+  assert.deepEqual(work(rows()), []);
+  events.push({ ...event, event: "text", attempt: 2, partial: true, text: "Part", itemId: "a" },
+    { ...event, event: "final", attempt: 2, status: "error", reconcile: true, partial: true });
+  assert.deepEqual(shown().slice(1, 3), ["Done", "Part"]);
+  assert.match(shown()[3], /Check completed actions before continuing/);
+  assert.equal(transcript([], { ...snap, queue: [{ messageId: "n" }] }, pending).some(r => r.messageId === "n"), false, "a queued message is listed above the composer");
+});
+
+test("2,000 tool events make one line with its failures", () => {
+  const events = [];
+  for (let i = 0; i < 1000; i++) {
+    events.push({ event: "tool_started", itemId: i, kind: "command", input: "npm test" });
+    events.push({ event: "tool_finished", itemId: i, status: i === 900 ? "error" : "done" });
+  }
+  const [turn] = transcript(events, { ...snap, run: "other" }, new Map());
+  assert.equal(turn.details.length, 1);
+  assert.equal(summary(turn.details[0].steps), "Ran 1000 commands");
+  assert.equal(turn.details[0].steps.filter(s => s.failed).length, 1);
+  assert.equal(turn.details[0].steps[900].title, "Failed npm test");
+  const [other] = transcript([{ event: "tool_finished", name: "fileChange", status: "interrupted", files: ["file.js"] }], { ...snap, run: "other" }, new Map());
+  assert.equal(summary(other.details[0].steps), "Interrupted file.js");
+});
+
+test("a run of steps reads as a sentence in the order of work", () => {
+  const steps = [["Read", "a"], ["commandExecution", "make"], ["fileChange", "", ["a", "b"]], ["Read", "b"], ["fileChange", "", ["a"]], ["mcp__lab__ask", ""]]
+    .map(([name, input, files], i) => ({ event: "tool_finished", itemId: i, name, input, files, run: "Q" }));
+  const line = () => summary(transcript(steps, snap, new Map())[0].details[0].steps);
+  assert.equal(line(), "Read 2 files, ran 1 command, edited 2 files, and used 1 tool");
+  steps.push({ event: "tool_started", itemId: 9, name: "Grep", input: "x", run: "Q" });
+  assert.match(line(), /^Reading 2 files, .* and searching 1 time$/);
+  assert.equal(summary(transcript([{ event: "tool_started", name: "mcp__lab__ask", run: "Q" }], snap, new Map())[0].details[0].steps), "Using mcp__lab__ask");
+});
+
+test("the turn folds its work, keeps the answer, decisions and errors, and times itself", () => {
+  const { c } = setup();
+  const e = { run: "R", attempt: 1 }, at = s => new Date(Date.UTC(2026, 0, 1, 0, 0, s)).toISOString();
+  c.events = [{ ...e, event: "message", pos: "1", author: "owner", text: "Go", at: at(0) }, { ...e, event: "accepted", pos: "2", at: at(1) },
+    { ...e, event: "text", pos: "3", itemId: "a", text: "Looking around" }, { ...e, event: "tool_finished", pos: "4", itemId: "t", name: "commandExecution", input: "make" },
+    { ...e, event: "warning", pos: "5", reason: "index.lock" },
+    { ...e, event: "question", pos: "6", questionId: "q", fields: [{ id: "x", question: "Color?" }] },
+    { ...e, event: "question_answered", pos: "7", questionId: "q", fields: [{ id: "x", answers: ["Blue"] }] },
+    { ...e, event: "text", pos: "8", itemId: "b", text: "All good" }];
+  assert.ok(draw(c).some(t => t.startsWith("Working for ")));
+  for (const text of ["Looking around", "Ran make", "index.lock", "Color? · Blue", "All good"]) assert.ok(fake.text.includes(text), text);
+  c.events.push({ ...e, event: "final", pos: "9", itemId: "b", status: "done", text: "All good", at: at(73) });
+  c.snapshot = { ...snap, state: "idle", canStop: false };
+  assert.ok(draw(c).includes("Worked for 1m 12s"));
+  assert.equal(fake.text.filter(t => t === "All good").length, 1);
+  for (const text of ["Looking around", "Ran make", "index.lock"]) assert.ok(!fake.text.includes(text), text);
+  assert.ok(fake.text.includes("Color? · Blue"));
+  fake.clicks.get("B/A/turn/R/1")({}, cx);
+  assert.ok(draw(c).includes("Ran make") && fake.text.includes("index.lock"));
+  fake.clicks.get("copy-B/A/9")({}, cx);
+  assert.equal(fake.copied, "All good");
+  const two = [{ question: "Color?" }, { question: "Key?", secret: true }], answered = [{ answers: ["Blue", "Red"] }, { secret: true }];
+  const notes = last => transcript([{ ...e, event: "question", questionId: "z", fields: two }, { ...e, ...last, questionId: "z" }], { run: "other" }, new Map()).filter(r => r.event === "note").map(r => r.text);
+  assert.deepEqual(notes({ event: "question_answered", fields: answered }), ["Color? · Blue, Red\nKey? · ••••"]);
+  assert.deepEqual(notes({ event: "question_closed" }), ["Color? · Closed\nKey? · Closed"]);
+  assert.equal(turnTitle({ at: at(0), endedAt: at(5), status: "canceled" }), "Interrupted after 5s");
+  assert.equal(turnTitle({ at: at(0), endedAt: at(3725), status: "error" }), "Failed after 1h 2m");
+});
+
+test("an agent switch and a silent turn are visible, the first agent is not announced", () => {
+  const e = { run: "R", attempt: 1 };
+  const events = [{ event: "conversation_created", pos: "0" }, { event: "segment_started", pos: "1", agent: "codex" },
+    { event: "segment_started", pos: "2", agent: "claude" }, { ...e, event: "accepted", pos: "3", handoff: { from: "codex", messages: 1, omitted: true } },
+    { ...e, event: "final", pos: "4", status: "done", silent: true }, { event: "segment_started", pos: "5", agent: "claude", reason: "fresh" }];
+  const { c } = setup();
+  c.events = events;
+  const text = draw(c);
+  assert.ok(text.includes("Switched to Claude Code · 1 earlier message passed on, long history shortened"));
+  assert.ok(text.includes("New Claude Code session") && text.includes("Nothing to report"));
+  assert.ok(!text.some(t => t.includes("Switched to Codex")));
+});
+
+test("a covered chat keeps its selection and catches up without refocusing", async () => {
+  setup(() => ok({ through: "p1", events: [] }));
+  const chat = new Chat(cx);
+  const questions = [{ questionId: "q", fields: [{ id: "choice", question: "Color?" }] }];
+  let reads = 0;
+  fake.read = async () => JSON.stringify({ ...snap, questions, revision: "D:0" + ++reads, queue: reads > 1 ? [{ messageId: "w", text: "Waiting", editable: true }] : [] });
+  chat.select(tab, cx);
+  await flush();
+  const c = chat.current, timer = chat.timer, question = c.question;
+  c.input.focus = () => assert.fail("stole focus");
+  c.input.set_value("Draft");
+  c.scroll.y = 20;
+  c.follow = false;
+  c.expanded.add("step");
+  question.fields[0].input.set_value("Blue");
+  fake.visible = false;
+  assert.ok(draw(c).includes("Color?"));
+  Object.create(Button.prototype).render({}, cx);
+  assert.equal(chat.current, c);
+  cx.tick();
+  assert.equal(chat.timer, timer);
+  assert.equal(chat.current, c);
+  assert.equal(reads, 1);
+  fake.visible = true;
+  cx.tick();
+  await flush();
+  assert.ok(draw(chat.current).includes("Waiting"));
+  assert.equal(reads, 2);
+  assert.equal(c.input.value(), "Draft");
+  assert.equal(c.scroll.offset().y, 20);
+  assert.equal(c.follow, false);
+  assert.ok(c.expanded.has("step"));
+  assert.equal(c.question, question);
+  assert.equal(c.question.fields[0].input.value(), "Blue");
+  assert.ok(feed.unread.has(c.id));
+  chat.close();
+});
+
+test("a chat restored before the window shows loads by itself", async () => {
+  setup(() => ok({ through: "p1", events: [{ pos: "p0", event: { event: "final", text: "Hello" } }], first: "p0" }));
+  fake.visible = false;
+  const chat = new Chat(cx);
+  chat.select(tab, cx);
+  await flush();
+  fake.visible = true;
+  cx.tick();
+  await flush();
+  assert.ok(draw(chat.current).includes("Hello"));
+  chat.close();
+});
+
+test("only cursor changes launch a page request, even across a burst and hidden tab", async () => {
+  const { calls } = setup(args => ok({ through: args[args.indexOf("-through") + 1], events: [], first: "p0" }));
+  const chat = new Chat(cx);
+  let snapshot = snap, reads = 0;
+  fake.read = async () => { reads++; return JSON.stringify(snapshot); };
+  chat.select(tab, cx);
+  await flush();
+  const a = chat.current;
+  a.input.set_value("Draft");
+  a.scroll.y = 20;
+  snapshot = { ...snap, revision: "D:02", tail: { text: "Streaming" } };
+  for (let i = 0; i < 100; i++) chat.refresh();
+  cx.tick();
+  await flush();
+  assert.equal(reads, 2);
+  assert.equal(calls.length, 1);
+  assert.equal(a.follow, false);
+  assert.ok(feed.unread.has("B/A"));
+  fake.visible = false;
+  chat.refresh();
+  cx.tick();
+  assert.equal(reads, 2);
+  fake.visible = true;
+  fake.shared["bots.tab"] = "B/C";
+  snapshot = { ...snap, conversation: "C" };
+  chat.select({ ...tab, conversation: "C" }, cx);
+  await flush();
+  assert.equal(chat.current.input.value(), "");
+  assert.ok(!feed.unread.has("B/C"));
+  fake.shared["bots.tab"] = "B/A";
+  snapshot = { ...snap, revision: "D:03", through: "p3" };
+  chat.select(tab, cx);
+  await flush();
+  assert.equal(chat.current.input.value(), "Draft");
+  assert.equal(chat.current.scroll.offset().y, 20);
+  assert.deepEqual(calls.at(-1).slice(-4), ["-through", "p3", "-after", "p1"]);
+  snapshot = snap;
+  chat.refresh();
+  cx.tick();
+  await flush();
+  assert.equal(chat.current.through, "p3");
+  chat.close();
+});
+
+test("the pub watch filters chat-only changes and refreshes both views for the root", async () => {
+  setup();
+  let send, status = 0, chats = 0;
+  fake.watchFolder = () => new Promise(resolve => { send = resolve; });
+  const b = Object.create(Button.prototype);
+  b.dir = "/pub";
+  b.refresh = () => status++;
+  feed.chat = { refresh() { chats++; } };
+  b.watch(cx);
+  for (const path of ["/pub/chat-B-A.json", "/pub/chat-B-C.json", "/pub"]) {
+    send([path]);
+    await flush();
+  }
+  fake.view = "bot-code";
+  send(["/pub/chat-B-A.json"]);
+  await flush();
+  assert.deepEqual([status, chats], [1, 2]);
+  assert.ok(feed.unread.has("B/A"));
+  send([]);
+  feed.chat = null;
+});
+
+test("send retries a lost acknowledgement with one id and preserves a newer draft", async () => {
+  let finish;
+  const { calls, c } = setup(() => new Promise(resolve => { finish = resolve; }));
+  c.input.set_value("First");
+  c.send(cx);
+  c.send(cx);
+  await flush();
+  assert.equal(calls.length, 1);
+  finish({ code: 0, stdout: "" });
+  await flush();
+  assert.ok(c.sendError);
+  assert.equal(c.input.value(), "First");
+  c.send(cx, true);
+  await flush();
+  assert.deepEqual(calls[1], calls[0]);
+  assert.deepEqual(calls[1].slice(-4), ["-via", "panel", "-text", "First"]);
+  c.input.set_value("Second");
+  c.input.set_value("First");
+  finish(ok({ conversation: "A", messageId: c.retry.messageId }));
+  await flush();
+  assert.equal(c.input.value(), "First");
+  assert.equal(c.pending.size, 1);
+});
+
+test("multi-field questions answer once, ignore revoked clicks and reject a late response", async () => {
+  const { calls, c } = setup(() => ({ code: 4, stderr: JSON.stringify({ error: { message: "late" } }) }));
+  const question = { questionId: "q", fields: [{ id: "color", multiSelect: true }, { id: "name", free: true }] };
+  fake.read = async () => JSON.stringify({ ...snap, questions: [question] });
+  await c.update(() => true);
+  const q = c.question;
+  q.fields[0].selected.add("Red");
+  q.fields[0].selected.add("Blue");
+  c.control(cx, "answer", q);
+  assert.equal(calls.length, 0);
+  q.fields[1].input.set_value("Scout");
+  c.control(cx, "answer", q);
+  c.control(cx, "answer", q);
+  await flush();
+  assert.equal(calls.length, 1);
+  assert.deepEqual(JSON.parse(calls[0].at(-1)), { color: ["Red", "Blue"], name: ["Scout"] });
+  assert.match(c.actionError, /closed/);
+  assert.equal(q.closed, true);
+  fake.read = async () => JSON.stringify({ ...snap, revision: "D:02", questions: [] });
+  await c.update(() => true);
+  c.control(cx, "answer", q);
+  await flush();
+  assert.equal(calls.length, 1);
+  assert.ok(q.fields.every(f => f.input.closed));
+});
+
+test("an answer that never arrived can be sent again, a withdrawn message gets a new id", async () => {
+  const { c, calls } = setup(() => ({ code: 7, stderr: JSON.stringify({ error: { message: "no daemon" } }) }));
+  fake.read = async () => JSON.stringify({ ...snap, questions: [{ questionId: "q", fields: [{ id: "a", free: true }] }] });
+  await c.update(() => true);
+  c.question.fields[0].input.set_value("Blue");
+  for (let i = 1; i < 3; i++) {
+    c.control(cx, "answer", c.question);
+    await flush();
+    assert.equal(calls.length, i);
+    assert.equal(c.question.sent, false);
+  }
+  const s = setup(() => ({ code: 4, stderr: JSON.stringify({ error: { message: "taken" } }) }));
+  s.c.input.set_value("Go");
+  s.c.send(cx);
+  await flush();
+  assert.equal(s.c.retry, null);
+  assert.ok(draw(s.c).some(t => t.includes("removed from the queue")) && !fake.clicks.has("retry-send"));
+  s.c.send(cx);
+  await flush();
+  const id = args => args[args.indexOf("-message-id") + 1];
+  assert.notEqual(id(s.calls[0]), id(s.calls[1]));
+});
+
+test("Stop withdraws a masked question synchronously and targets exactly one attempt", async () => {
+  const { c, calls } = setup();
+  fake.read = async () => JSON.stringify({ ...snap, questions: [{ questionId: "q", fields: [{ id: "key", secret: true }] }] });
+  await c.update(() => true);
+  const q = c.question;
+  assert.equal(q.fields[0].input.masked, true);
+  c.control(cx, "stop");
+  c.control(cx, "stop");
+  assert.equal(c.question, null);
+  c.control(cx, "answer", q);
+  await flush();
+  assert.deepEqual(calls, [["stop", "-json", "-bot", "B", "-conversation", "A", "-run", "R", "-attempt", "1"]]);
+});
+
+test("Allow and start alone grants trust, while Retry keeps the original permissions", async () => {
+  const { calls, c } = setup();
+  c.snapshot = { ...snap, diagnosis: { trusted: false, home: "/bots/scout" } };
+  assert.equal(c.state(), "trust");
+  assert.equal(c.enabled(), false);
+  c.control(cx, "trust");
+  c.control(cx, "trust");
+  await flush();
+  c.snapshot = { ...snap, state: "waiting_login" };
+  assert.equal(c.enabled(), false);
+  c.control(cx, "retry");
+  await flush();
+  assert.deepEqual(calls, [["chat", "-json", "-bot", "B", "-trust"], ["chat", "-json", "-bot", "B"]]);
+});
+
+test("private answers never enter argv or the transcript and are removed on refusal", async () => {
+  const { calls, c } = setup(([cmd]) => cmd === "mktemp" ? { code: 0, stdout: "/private/dir\n" }
+    : cmd === "answer" ? { code: 2, stderr: JSON.stringify({ error: { message: "invalid" } }) } : ok({}));
+  let written;
+  fake.writeTextFile = (...args) => { written = args; };
+  const q = { questionId: "q", fields: [{ id: "key", secret: true }] };
+  fake.read = async () => JSON.stringify({ ...snap, questions: [q] });
+  await c.update(() => true);
+  c.question.fields[0].input.set_value("private value");
+  c.control(cx, "answer", c.question);
+  await flush();
+  assert.deepEqual(written, ["/private/dir/answers", '{"key":["private value"]}', null]);
+  assert.ok(!JSON.stringify(calls).includes("private value"));
+  assert.deepEqual(calls[1].slice(-2), ["-answers-file", "/private/dir/answers"]);
+  assert.deepEqual(calls.slice(-2), [["rm", "-f", "/private/dir/answers"], ["rmdir", "/private/dir"]]);
+  assert.equal(c.question.sent, false);
+  const rows = transcript([{ ...q, event: "question" }, { ...q, event: "question_answered" },
+    { ...q, event: "question_closed" }], snap, new Map());
+  assert.deepEqual(rows.filter(r => r.event === "note").map(r => r.text), ["Question · ••••"]);
+});
+
+test("visible questions are seen without a toast, other conversations still notify", async () => {
+  setup();
+  const b = Object.create(Button.prototype);
+  b.check = async () => {};
+  const raw = fixture("status");
+  raw.bots = [{ ...raw.bots[0], id: "B", telegram: null, chat: null, running: [], questions: 2, questionChats: ["A", "other"], workers: [], items: [] }];
+  fake.read = async () => JSON.stringify(raw);
+  fake.notes = [];
+  fake.closed = [];
+  b.refresh(cx);
+  await flush();
+  const chats = () => fake.notes.filter(n => n.body === "Open chat to answer").map(n => n.action.name);
+  assert.deepEqual(chats(), ["herdr-bots.chat_B_other"]);
+  fake.visible = false;
+  b.refresh(cx);
+  await flush();
+  assert.equal(chats().length, 1);
+  raw.bots[0].questionChats = [];
+  b.refresh(cx);
+  await flush();
+  assert.equal(chats().length, 1);
+  raw.bots[0].questionChats = ["A"];
+  b.refresh(cx);
+  await flush();
+  assert.equal(chats().at(-1), "herdr-bots.chat_B_A");
+  assert.deepEqual(fake.closed, ["1"]);
+  fake.visible = true;
+  b.refresh(cx);
+  await flush();
+  assert.deepEqual(fake.closed, ["1", "2"]);
+});
+
+function bots(agent, extra = {}) {
+  feed.status = { bots: [{ id: "B", name: "Scout", slug: "scout", mainConversation: "A", agent, ...extra }] };
+}
+
+test("the agent line shows what the next message uses", () => {
+  const { c } = setup();
+  const actualProfile = { agent: "codex", model: "m", effort: "high" };
+  bots({ agent: "codex" });
+  c.snapshot = { ...snap, profile: { agent: "codex" }, diagnosis: { trusted: true, actualProfile, modelName: "Lab Model" } };
+  assert.ok(draw(c).includes("Codex · Lab Model · high"));
+  bots({ agent: "codex", model: "other", effort: "low" });
+  assert.ok(draw(c).includes("Codex · other · low"));
+  c.snapshot.queue = [{ messageId: "q", text: "Later", choice: { agent: "claude", model: "opus" } }];
+  assert.ok(draw(c).includes("Claude Code · opus"));
+  // A separate run keeps the agent of its automation.
+  bots({ agent: "codex" }, { mainConversation: "other" });
+  c.snapshot = { ...snap, profile: { agent: "claude", model: "opus" } };
+  assert.ok(draw(c).includes("Claude Code · opus") && !fake.clicks.has("pick-codex"));
+  feed.status = null;
+});
+
+const specs = ["codex", "claude", "pi"].map(key => ({ key, name: { codex: "Codex", claude: "Claude Code", pi: "Pi" }[key], roles: key === "pi" ? ["worker"] : ["bot"], modelFlags: true }));
+const models = { models: [{ id: "opus", name: "Opus", efforts: [{ id: "high" }, { id: "low" }] }], agentDefault: { model: "opus", effort: "high" } };
+
+test("another agent is confirmed first and travels with the next message", async () => {
+  const { c, calls } = setup(args => ok(args[0] === "agent" ? specs : args.includes("models") ? models
+    : args[0] === "send" ? { conversation: "A", messageId: args[args.indexOf("-message-id") + 1] } : {}));
+  bots({ agent: "codex" });
+  fake.known = specs.map(s => ({ key: s.key, installed: true }));
+  const { Picker } = await import("./picker.js");
+  c.picker = new Picker(cx, async () => models, (cx, p) => c.choose(cx, p));
+  c.picker.show(cx, c.profile(), c.pick);
+  await flush();
+  await flush();
+  assert.ok(draw(c).includes("Claude Code") && !fake.clicks.has("pick-pi"), "only agents with bot chat");
+  fake.clicks.get("pick-claude")({}, cx);
+  await flush();
+  assert.equal(c.pick, null);
+  draw(c);
+  fake.clicks.get("model-opus")({}, cx);
+  draw(c);
+  fake.clicks.get("effort-low")({}, cx);
+  assert.equal(c.pick, null);
+  draw(c);
+  fake.clicks.get("use-agent")({}, cx);
+  assert.ok(draw(c).includes("Switch Scout to Claude Code?"));
+  fake.clicks.get("switch-agent")({}, cx);
+  assert.deepEqual(c.pick, { agent: "claude", model: "opus", effort: "low" });
+  assert.ok(draw(c).includes("next message") && !calls.some(a => a[0] === "set" || a[0] === "send"));
+  c.input.set_value("Go");
+  c.send(cx);
+  await flush();
+  assert.deepEqual(calls.at(-1).slice(-8), ["-text", "Go", "-agent", "claude", "-model", "opus", "-effort", "low"]);
+  assert.equal(c.pick, null);
+  // A look at another agent changes nothing.
+  const kept = { agent: "codex", model: "opus", effort: "low" };
+  bots(kept);
+  c.picker.show(cx, kept, null);
+  c.picker.agent(cx, "claude");
+  c.picker.agent(cx, "codex");
+  assert.deepEqual(c.picker.fields.profile, kept);
+  assert.equal(c.pick, null);
+  bots({ agent: "codex" });
+  // The model of the same agent needs no confirmation, the old choice no flags.
+  c.picker.show(cx, { agent: "codex" }, null);
+  c.picker.fields.choose("model", "opus", cx);
+  assert.deepEqual(c.pick, { agent: "codex", model: "opus" });
+  c.picker.fields.choose("model", "", cx);
+  assert.equal(c.pick, null);
+  feed.status = null;
+});
+
+test("a signed-out chat switches its agent at once", async () => {
+  const { c, calls } = setup();
+  bots({ agent: "codex" });
+  c.snapshot = { ...snap, state: "waiting_login", canStop: false };
+  assert.equal(c.enabled(), false);
+  c.choose(cx, { agent: "claude" });
+  await flush();
+  assert.deepEqual(calls, [["set", "-json", "-bot", "B", "-agent", "claude", "-model", "", "-effort", ""]]);
+  feed.status = null;
+});
+
+test("files are attached once, sent by path and kept after a failure", async () => {
+  let fail = true;
+  const { c, calls } = setup(args => fail ? { code: 1, stderr: JSON.stringify({ error: { message: "disk full" } }) }
+    : ok({ conversation: "A", messageId: args[args.indexOf("-message-id") + 1] }));
+  fake.picked = ["/tmp/a.png", "/tmp/b.txt"];
+  draw(c);
+  fake.clicks.get("attach")({}, cx);
+  await flush();
+  draw(c);
+  fake.clicks.get("attach")({}, cx);
+  await flush();
+  assert.deepEqual(c.files, fake.picked);
+  draw(c);
+  fake.clicks.get("drop-/tmp/b.txt")({}, cx);
+  c.send(cx);
+  await flush();
+  assert.deepEqual(c.files, ["/tmp/a.png"]);
+  assert.match(c.sendError, /disk full/);
+  fail = false;
+  draw(c);
+  fake.clicks.get("retry-send")({}, cx);
+  await flush();
+  assert.deepEqual(calls[1], calls[0]);
+  assert.deepEqual(calls[1].slice(-4), ["-text", "", "-file", "/tmp/a.png"]);
+  assert.deepEqual(c.files, []);
+  assert.ok(draw(c).includes("a.png"), "the message shows its file before the journal does");
+  // A file added while the first one is on its way stays for the next message.
+  c.files = ["/tmp/a.png"];
+  c.send(cx);
+  attach(c, ["/tmp/b.txt"]);
+  await flush();
+  assert.ok(!calls.at(-1).includes("/tmp/b.txt"));
+  assert.deepEqual(c.files, ["/tmp/b.txt"]);
+});
+
+test("a queued message is edited in place and the draft returns", async () => {
+  let taken = false;
+  const { c, calls } = setup(() => taken ? { code: 4, stderr: JSON.stringify({ error: { message: "taken" } }) } : ok({ ok: true }));
+  c.snapshot = { ...snap, queue: [{ messageId: "m", text: "First\nline", editable: true }, { messageId: "n", text: "Told by phone", editable: false }] };
+  c.input.set_value("Draft");
+  assert.ok(draw(c).includes("2 messages wait for this turn") && !fake.clicks.has("edit-n"));
+  fake.clicks.get("edit-m")({}, cx);
+  assert.equal(c.input.value(), "First\nline");
+  c.input.set_value("Second");
+  c.send(cx);
+  await flush();
+  assert.deepEqual(calls, [["queue", "edit", "-json", "-bot", "B", "-conversation", "A", "-message-id", "m", "-text", "Second"]]);
+  assert.equal(c.input.value(), "Draft");
+  // Taken meanwhile: an untouched text gives way to the draft, a changed one stays.
+  for (const [typed, left] of [[null, "Draft"], ["Rewritten", "Rewritten"]]) {
+    c.input.set_value("Draft");
+    c.edit(cx, c.snapshot.queue[0]);
+    if (typed) c.input.set_value(typed);
+    fake.read = async () => JSON.stringify({ ...snap, queue: [] });
+    const { snapshot } = c;
+    await c.update(() => true);
+    assert.equal(c.editing, null);
+    assert.equal(c.input.value(), left);
+    assert.match(c.actionError, /already taken/);
+    c.snapshot = snapshot;
+  }
+  // Editing another message keeps the draft, and a refused edit returns to the owner.
+  c.input.set_value("Draft");
+  c.edit(cx, c.snapshot.queue[0]);
+  c.edit(cx, { messageId: "o", text: "Other" });
+  c.cancelEdit(cx);
+  assert.equal(c.input.value(), "Draft");
+  calls.length = 1;
+  taken = true;
+  c.edit(cx, c.snapshot.queue[0]);
+  c.input.set_value("Too late");
+  c.send(cx);
+  await flush();
+  assert.equal(c.input.value(), "Too late\n\nDraft");
+  calls.length = 1;
+  draw(c);
+  fake.clicks.get("remove-m")({}, cx);
+  await flush();
+  assert.equal(calls[1][1], "rm");
+  assert.match(c.actionError, /already taken/);
+});
+
+test("a withdrawn message leaves the feed, a taken one stays until the journal has it", async () => {
+  const { c } = setup();
+  c.pending.set("m", { messageId: "m", text: "Hi", files: [] });
+  const show = async (revision, queue) => {
+    fake.read = async () => JSON.stringify({ ...snap, revision, queue });
+    await c.update(() => true);
+    return c.pending.has("m");
+  };
+  assert.equal(await show("D:02", []), true);
+  assert.ok(draw(c).includes("Hi"));
+  assert.equal(await show("D:03", [{ messageId: "m", text: "Hi" }]), true);
+  assert.equal(await show("D:04", []), false);
+});
+
+test("a lost agent session continues only on request, with the same message", async () => {
+  const { c, calls } = setup(args => ok({ conversation: "A", messageId: args[args.indexOf("-message-id") + 1] }));
+  c.events = [{ event: "message", pos: "1", run: "L", messageId: "l", author: "owner", text: "Go on", files: ["a.png"] },
+    { event: "final", pos: "2", run: "L", status: "error", reason: "session_lost" }];
+  c.snapshot = { ...snap, run: "L", state: "error", reason: "session_lost", canStop: false };
+  c.input.set_value("Draft");
+  assert.ok(draw(c).includes("Continue from history"));
+  fake.clicks.get("continue")({}, cx);
+  fake.clicks.get("continue")({}, cx);
+  await flush();
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].slice(-5), ["-text", "Go on", "-file", "/Users/me/.local/share/herdr-bots/state/runs/L/input/a.png", "-fresh"]);
+  assert.equal(c.input.value(), "Draft");
+});
+
+test("one button stops an idle composer and queues a draft", async () => {
+  const { c, calls } = setup(args => ok({ conversation: "A", messageId: args[args.indexOf("-message-id") + 1] }));
+  draw(c);
+  fake.clicks.get("send")({}, cx);
+  await flush();
+  assert.equal(calls[0][0], "stop");
+  c.stopping = null;
+  c.input.set_value("More");
+  draw(c);
+  fake.clicks.get("send")({}, cx);
+  await flush();
+  assert.equal(calls[1][0], "send");
+});
+
+test("a text prepared elsewhere waits in Home Chat after the draft", async () => {
+  setup(() => ok({ through: "p1", events: [] }));
+  bots({ agent: "codex" });
+  const chat = new Chat(cx);
+  chat.select(tab, cx);
+  await flush();
+  chat.current.input.set_value("Draft");
+  feed.messages.set("B", "Set up an automation that ");
+  // A queued message under edit is not the place for it.
+  chat.current.editing = { messageId: "m" };
+  chat.tick(cx);
+  assert.equal(chat.current.input.value(), "Draft");
+  chat.current.editing = null;
+  chat.tick(cx);
+  chat.tick(cx);
+  assert.equal(chat.current.input.value(), "Draft\n\nSet up an automation that ");
+  chat.close();
+  feed.status = null;
+});
+
+test("earlier messages load near the top and stop after a failure", async () => {
+  let pages = 0;
+  setup(() => { pages++; return { code: 1, stderr: JSON.stringify({ error: { message: "no page" } }) }; });
+  const chat = new Chat(cx);
+  chat.select(tab, cx);
+  await flush();
+  const c = chat.current;
+  Object.assign(c, { older: true, first: "p0", through: "p1", follow: true });
+  const before = pages;
+  chat.tick(cx);
+  assert.equal(pages, before, "the reader is at the end");
+  c.follow = false;
+  chat.tick(cx);
+  chat.tick(cx);
+  await flush();
+  assert.equal(pages, before + 1);
+  assert.ok(c.historyError);
+  chat.tick(cx);
+  await flush();
+  assert.equal(pages, before + 1);
+  chat.close();
+});
+
+test("only an owner Stop says Stopped", () => {
+  const { c } = setup();
+  c.events = ["interrupted", "", "before_send"].map((reason, i) => ({ event: "final", run: String(i), pos: String(i), status: "canceled", reason }));
+  c.events.push({ event: "final", run: "timer", pos: "4", status: "timeout" });
+  const text = draw(c);
+  assert.equal(text.filter(t => t === "Stopped").length, 2);
+  assert.ok(text.includes("Turn interrupted. Check completed actions before continuing."));
+  assert.ok(text.includes("The turn timed out."));
+});
+
+test("command title skips the shell and expansion shows the exact invocation", () => {
+  const { c } = setup();
+  const input = "/bin/zsh -lc 'herdr-bots item add --title Checks\necho done'";
+  c.events = [{ event: "tool_finished", pos: "p", name: "commandExecution", input }];
+  c.expanded.add("B/A/turn/undefined/undefined");
+  assert.ok(draw(c).includes("Ran herdr-bots item add --title Checks"));
+  assert.ok(!fake.text.includes(input));
+  fake.clicks.get("B/A/turn/undefined/undefined/p")({}, cx);
+  assert.ok(draw(c).includes(input));
+  c.events[0].input = "/bin/bash -c 'echo hi' && echo outside";
+  assert.ok(draw(c).includes("Ran " + c.events[0].input));
+});
+
+test("empty Ready chat runs doctor once, replaces actionable results after Fix", async () => {
+  const before = { message: "Old hooks", findings: [{ message: "Old hooks", action: "Remove generated files", fixable: true }] };
+  const after = { message: "Fixed", repairs: [{ outcome: "fixed", message: "Removed hooks" }], findings: [] };
+  const { c, calls } = setup(args => ok(args.includes("-fix") ? after : before));
+  c.snapshot = { ...snap, state: "idle", canStop: false };
+  c.menu = true;
+  assert.ok(draw(c).includes("Run doctor") && fake.text.includes("Send a message to get started."));
+  fake.clicks.get("doctor")({}, cx);
+  fake.clicks.get("doctor")({}, cx);
+  await flush();
+  assert.ok(draw(c).includes("Remove generated files"));
+  assert.equal(fake.feedMin, "40%");
+  fake.clicks.get("doctor-fix")({}, cx);
+  await flush();
+  assert.ok(draw(c).includes("Removed hooks"));
+  assert.ok(!fake.clicks.has("doctor-fix") && !fake.text.includes("Old hooks"));
+  assert.deepEqual(calls, [["doctor", "-json", "-bot", "B"], ["doctor", "-json", "-fix", "-bot", "B"]]);
+});

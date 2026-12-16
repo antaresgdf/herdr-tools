@@ -1,0 +1,22 @@
+[
+  {
+    "id": "a_AF3WTZAVMAPOZ3KVUL527OYAFP",
+    "name": "Утренний обзор",
+    "enabled": true,
+    "since": "2026-12-01T10:00:00+03:00",
+    "prompt": "Собери утреннюю сводку по acme-api. Что закончили вчера и что делать дальше?\n\nПроверь, нет ли незакрытых ревью и PR. Приложи полный отчёт.",
+    "trigger": { "schedule": "daily@09:00" },
+    "runsIn": "new",
+    "resultsTo": "herdr"
+  },
+  {
+    "id": "a_JTFNIWUTJJB5D3EIH6MOHGHDQU",
+    "name": "Проверка агента",
+    "enabled": false,
+    "since": "2026-12-01T10:00:00+03:00",
+    "prompt": "Проверь итог работы агента.",
+    "trigger": { "on": [{ "event": "herdr.agent_done", "app": "codex", "project": "/work/acme-api" }] },
+    "runsIn": "chat",
+    "resultsTo": "none"
+  }
+]

@@ -2,16 +2,16 @@
 //
 // A workspace is a space's folder as the Explorer shows it: the ws task or
 // project, else the Git repository, else the folder (io.workspaceRoot).
-// Every open file is a Herdr tab with one mod pane (props.view "editor"),
-// as files are tabs in VS Code; FILES lists them by pane. A preview tab
-// (opened by a single click) is replaced by the next preview, as in VS Code.
-import { spaces, panes, focused, shared, setShared, run, notify } from "herdr";
+// Each space file has an editor pane in a Herdr tab. FILES lists them by pane.
+// A single click replaces the previous clean preview tab.
+import { spaces, panes, shared, setShared, run, notify } from "herdr";
+import { onMain, spaceFocus } from "./navigation.js";
 import { workspaceRoot } from "./io.js";
 import * as nav from "./lib/history.js";
 import * as requests from "./lib/requests.js";
-import { BLOCKS, MODS } from "./contracts.js";
+import { BLOCKS, KEYS, MODS } from "./contracts.js";
 
-export const FILES = "code.files"; // {pane: {path, machine, space, tab, preview, dirty}}
+export const FILES = KEYS.codeFiles; // {pane: {path, machine, space, preview, dirty}}
 export const REQUESTS = "code.requests"; // queue (lib/requests.js) of {pane | path, line?, column? (1-based), index?, pin?, edits?, save?}
 export const PANEL = "code.panel"; // {tab, query?, locations?, stamp}: what the panel shows next
 export const RECENT = "code.recent"; // {recentKey(machine, root): [paths]}, most recent first
@@ -34,7 +34,7 @@ export function spaceOf(id) {
 // contextDir is where the space works now: its focused terminal's folder
 // when the focus is in it, else its first terminal's, else its own folder.
 export function contextDir(space) {
-  const f = focused();
+  const f = spaceFocus();
   if (f?.space === space.id && f.cwd) return f.cwd;
   const tabs = new Set(space.tabs?.map((t) => t.id));
   const pane = panes().find((p) => tabs.has(p.tab) && p.cwd);
@@ -67,7 +67,7 @@ export function liveFiles(spaceId) {
 
 // activeFile is the file of the space's focused editor pane, or null.
 export function activeFile(spaceId) {
-  const f = focused();
+  const f = spaceFocus();
   if (!f?.pane || (spaceId && f.space !== spaceId)) return null;
   return (shared(FILES) ?? {})[f.pane]?.path ?? null;
 }
@@ -87,27 +87,30 @@ export function openFile({ space: spaceId, root, machine = null, path, line = nu
   const files = liveFiles(space.id);
   const open = files.find((f) => f.path === path && (f.machine ?? null) === machine);
   if (open) {
-    postRequest({ pane: open.pane, line, column, pin: !preview });
-    run("tab.select", { id: open.tab });
-    run("pane.focus", { pane: open.pane });
+    onMain(request({ pane: open.pane, line, column, pin: !preview }),
+      ["tab.select", { id: open.tab }], ["pane.focus", { pane: open.pane }]);
     return;
   }
   let index = null;
+  const steps = [];
   const old = preview ? files.find((f) => f.preview && !f.dirty) : null;
   if (old && (space.tabs?.length ?? 0) > 1) {
     index = space.tabs.findIndex((t) => t.id === old.tab);
-    run("tab.close", { id: old.tab, confirmed: true });
+    steps.push(["tab.close", { id: old.tab, confirmed: true }]);
   }
-  postRequest({ path, machine, line, column, index });
-  run("tab.new", {
+  onMain(...steps, request({ path, machine, line, column, index }), ["tab.new", {
     name: path.slice(path.lastIndexOf("/") + 1), space: space.id, mod: MODS.code,
     props: { view: "editor", id: newId(), path, machine, root, space: space.id, preview }, focus: true,
-  });
+  }]);
+}
+
+function request(req) {
+  return { key: REQUESTS, value: requests.post(shared(REQUESTS), req) };
 }
 
 // postRequest asks an editor copy (by pane, or a new one by path) to act.
 export function postRequest(req) {
-  setShared(REQUESTS, requests.post(shared(REQUESTS), req));
+  setShared(REQUESTS, request(req).value);
 }
 
 // takeRequests returns the requests for a copy it has not handled yet.

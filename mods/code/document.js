@@ -91,6 +91,9 @@ export class Doc {
     // On another machine: the file's stamp (size and modification time) as last
     // read or written, null for no file. A poll compares it before it reads.
     this.diskStamp = null;
+    // The stamp of the file shown without its text (an image, a binary file, none
+    // yet), or undefined when it was not read. A poll compares it (changed).
+    this.seenStamp = undefined;
     this.gen = 0; // raised by every save and reload: a read that started before one is stale
     this.lastText = ""; // the editor's text when it closed
     this.savedText = ""; // the editor's text that matches diskRaw
@@ -122,6 +125,7 @@ export class Doc {
     try {
       if (this.lang.viewer === "image") return await this.loadImage();
       const file = await io.readFile(this.path, this.machine);
+      this.seenStamp = file.stamp ?? null;
       this.size = file.size;
       const now = editKind(file);
       const backup = await this.readBackup();
@@ -170,8 +174,24 @@ export class Doc {
     }
   }
 
+  // changed says whether a file shown without its text may be another one now,
+  // to load again: on another machine a stat tells. Such a file has no unsaved text.
+  async changed() {
+    if (!this.machine) return true;
+    const stamp = await io.statStamp(this.path, this.machine);
+    return stamp !== this.seenStamp;
+  }
+
   async loadImage() {
-    const r = await io.readImage(this.path, this.machine);
+    if (this.machine) this.seenStamp = await io.statStamp(this.path, this.machine);
+    let r;
+    try {
+      r = await io.readImage(this.path, this.machine);
+    } catch (e) {
+      if (await io.exists(this.path, this.machine)) throw e;
+      this.kind = "missing";
+      return;
+    }
     if (r.large) { this.kind = "large"; this.size = r.large; return; }
     const ext = extension(this.path);
     this.image = { src: await io.cacheImage(r.bytes, ext), size: r.bytes.length, dims: ext === "svg" ? null : imageSize(r.bytes) };

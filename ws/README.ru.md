@@ -61,7 +61,8 @@ worktree): `git status` их не показывает. Чтобы делить�
 
 - `agents`: агенты проекта — `task` (стартует в space новой задачи) и `commit` (пишет сообщения коммитов).
   Профиль: `agent` (ключ, как в Herdr: `claude`, `codex`…), `model`, `effort`; пустые — дефолт самого агента.
-  Модель и effort понимают только агенты из `ws agent ls` (Claude Code, Codex); остальные стартуют как есть.
+  Указывать модель и effort можно у агентов с `modelFlags` в `ws agent ls -json`. В новой задаче можно
+  также запустить команду Herdr вне реестра без дополнительных флагов.
 
 ```json
 "agents": {
@@ -144,20 +145,54 @@ ws -C ~/Work/prj init -create multi -clone URL -clone URL -new tools -first-comm
 
 | Команда | Что делает |
 |---|---|
-| `ws agent ls [-json]` | Агенты, чьи флаги модели и effort знает `ws`, с подсказками моделей и уровней |
+| `ws agent ls [-json]` | Ключ, имя и программа каждого агента в реестре. В JSON также есть app из hc, роли и возможности |
+| `ws agent models -agent KEY [-json]` | Запросить у Claude Code (`claude`), Codex (`codex`) или Pi (`pi`) модели и уровни effort каждой модели |
 | `ws agent argv -agent K [-model M] [-effort E] -- RUN...` | `RUN` (команда запуска агента от Herdr) с флагами модели и effort, JSON |
 | `ws message -r REPO [-hint TEXT] [-json]` | Сообщение коммита staged-изменений от агента проекта. Ничего не коммитит |
 
-`ws message` выбирает агента так: `-agent` (и `-model`, `-effort`), иначе `agents.commit`, иначе `agents.task`
-с effort `low`, иначе `-default-agent` (мод передаёт агента по умолчанию из Agents settings). Агент видит правила
+`ws agent ls -json` возвращает роли агента в `roles` и причину для каждой недоступной роли в `unavailable`.
+`bot` разрешает Home Chat и автоматизации, `worker` — поручения бота, `writer` и `reviewer` — два прохода
+уборки памяти. `task` и `commit` отвечают за новые задачи проекта и сообщения коммитов.
+`hasLimits` и `autoContinue` показывают поддержку проверки лимитов плана и автоматического продолжения по отдельности.
+
+`ws agent models` запускает выбранного агента в текущей папке (или в папке из `ws -C DIR`) без хода
+модели. У app-server Codex команда запрашивает `model/list`, у Claude Code — `initialize` в безопасном
+режиме, у Pi — `get_available_models` по RPC. В лимит 15 секунд входит завершение процесса.
+С флагом `-json` список `models` идёт в порядке
+агента. В `-model` передайте `id` модели, в `-effort` — одно из её значений `efforts[].id`. Для настроек по
+умолчанию опустите оба флага. Строка `default` Claude Code в список не входит. При сбое запроса списка команда
+возвращает пустой список, сообщение `error` и поле `code` (`not_installed`, `signed_out`, `agent_error`,
+`format` или `timeout`). Код выхода — 0.
+
+В необязательном поле `agentDefault` указаны модель запуска (`model`) и настроенный `effort`, если он известен.
+В том же процессе ws запрашивает `config/read` для папки у Codex, `get_settings` у Claude или исходный
+`get_state` у Pi. Сопоставьте `model` с `id` или с `resolved` у Claude. Уровни совпавшей строки `default`
+Claude могут прийти в `agentDefault.efforts`. Ошибка запроса настроек сохраняет доступ к каталогу.
+Можно указать только `-effort`, оставив выбор модели агенту.
+
+Для Pi в `--model` передаётся `provider/id`, в `--thinking` — уровень effort. Во временной сессии ws
+выбирает каждую модель и запрашивает её уровни. Если доступен только `off`, настройки effort нет.
+При пустом списке может понадобиться вход через `/login` в Pi. Для запроса списка, сообщений коммитов
+и уборки памяти отключены автозагрузка расширений и MCP. Провайдеры из пользовательских расширений
+там недоступны. Каталог допускает `~` после первого символа и пропускает ID, которые нельзя сохранить в профиле.
+
+При явном выборе модели ws загружает через `--extension` сторожа на машине запуска Pi. На старте
+он сверяет точное значение `provider/id`, в том числе при ручном вводе. Если Pi выбрал другую модель
+или поставщика, процесс завершится до отправки запроса. В открытой сессии модель можно менять.
+
+`ws message` берёт `-agent` (с `-model` и `-effort`), затем `agents.commit`, затем только агента и модель
+из `agents.task`, оставляя выбор уровня агенту. Последним идёт `-default-agent` из Agents settings.
+Если у выбранного агента нет роли `commit`, выберите отдельного агента Commit в настройках Agents проекта.
+Агент видит правила
 (тема в повелительном наклонении, пустая строка, тело «что и почему»), ветку, подсказку автора,
 20 последних тем коммитов (формат повторяется: `feat:`, номер задачи, язык), `.gitmessage`, `commitlint` и
 `commit.template`, список staged-файлов и staged-diff до 60 КБ. Агент запускается в login-shell человека (как
 Herdr), без инструментов и без сохранения сессии: Claude Code — `claude -p --tools "" --no-session-persistence
---output-format json --system-prompt …`, Codex — `codex exec --ephemeral --sandbox read-only -o FILE`. Таймаут —
+--output-format json --system-prompt …`, Codex — `codex exec --ephemeral --sandbox read-only -o FILE`,
+Pi — `pi --mode json --no-session --no-extensions --no-mcp --no-context-files --no-tools --no-skills --system-prompt …`. Таймаут —
 `-timeout` (2 минуты). Diff уходит провайдеру выбранного агента.
 
-`herdr-tools doctor` проверяет, что `--help` установленных агентов называет флаги, которые передаёт `ws`.
+`herdr-tools doctor` проверяет по справке установленных агентов флаги, которые передают `ws` и `herdr-bots`.
 
 ## Проверка и исправление
 
@@ -241,12 +276,44 @@ Herdr), без инструментов и без сохранения сесс�
 | `herdr-agents skills install -skill NAME -target ID [-force]` | Своя копия в папке `ID` (`agents` — `~/.agents/skills`, иначе папка агента); другие папки не меняются. Старая копия Herdr уходит в Корзину; чужое (и любая ссылка) заменяется только с `-force` |
 | `herdr-agents skills remove -skill NAME -target ID` | Копия Herdr в папке `ID` уходит в Корзину; чужое не трогается |
 
+## herdr-bots
+
+Ссылка на локальный CLI [панели Bots](../docs/bots.ru.md) — `~/.local/bin/herdr-bots`.
+`herdr-bots -h` перечисляет команды. `herdr-bots doctor -bot scout` проверяет демон, `hc`, хуки,
+требования шаблона, недавние ошибки предварительных проверок и флаги агентов бота, ревьюера и правил.
+Уберите `-bot scout` вне терминала бота для проверки всех ботов. Читайте строки `FAIL` даже при успешном коде выхода.
+
+`herdr-bots doctor -agent KEY -json` проверяет вход выбранного агента из реестра. Команда завершается с
+кодом 0 и возвращает `agent` и `status`. Возможные значения — `not_installed`, `signed_in`, `signed_out`
+(с командой входа в `login`) и `error` (с причиной в `error`). Без проверки входа статус — `unavailable`.
+Pi возвращает `unavailable` и `/login` в поле `login`. Он поддерживает Home Chat, автоматизации, работу
+воркером и оба прохода уборки памяти. Первый проход выполняет агент бота. У Pi нет проверки лимитов
+и автоматического продолжения. Для Home Chat и автоматизаций Bots загружает `.herdr-bots-pi.js`
+через `--extension`. Перед первым запуском подтвердите доверие к папке в Pi.
+О неотправленных черновиках см. [Home Chat](../docs/bots.ru.md#home-chat-и-вкладки).
+
+При создании ревьюер наследует агента и модель бота, если агент умеет проверять память.
+Если опустить effort, уровень выберет агент.
+Передайте `-review-model "" -review-effort ""`, чтобы оставить агенту оба выбора. В `set` (включая флаги
+ревьюера), `automations add`, `automations edit` и `work start` смена агента очищает модель и уровень,
+смена модели — уровень. Явные значения в той же команде сохраняются.
+
+`new` по умолчанию включает ночную уборку, если бот умеет править память и есть проверяющий.
+Явный `-tidy=true` требует обеих ролей. При смене агента бота на агента без `writer` команда `set`
+той же записью выключает расписание, сообщает об этом в ответе (`notice` в JSON) и сохраняет профиль проверки.
+
+Для [Telegram](../docs/bots.ru.md#telegram) выполните `herdr-bots connect telegram -bot scout` и введите токен
+по запросу. После `/start` сверьте свой ID в **Channels** и подтвердите его командой
+`herdr-bots connect telegram -bot scout -owner USER_ID`. Для ночных сводок выполните
+`herdr-bots set -bot scout -telegram-tidy=true`, для повтора доставки — `herdr-bots retry -bot scout RUN`
+с ID исходного запуска, для отключения — `herdr-bots disconnect telegram -bot scout`.
+
 ## Разработка
 
 ```sh
 make lint   # gofmt, go vet
 make test   # go test -race
-make build  # ws, herdr-agents и herdr-tools в bin/ для этого компьютера
+make build  # ws, herdr-agents, herdr-bots и herdr-tools в bin/ для этого компьютера
 ```
 
 Релизы собирает `make dist` в корне репозитория (`tools/dist.mjs`): `CGO_ENABLED=0`, версия — из `VERSION`
@@ -262,7 +329,7 @@ make build  # ws, herdr-agents и herdr-tools в bin/ для этого комп
 | `herdr-tools install -from DIR [-source DIST\|URL]` | Ставит релиз из папки (так делает скрипт установки модов, `shared/bootstrap.js`): ссылки в `~/.local/bin`, `git` на Mac без своего, `~/.local/bin` в `PATH` login shell, если его там нет. Чужой файл с тем же именем в `~/.local/bin` — отказ без изменений |
 | `herdr-tools install -on MACHINE` | Релиз в работе на машину из `hc machine ls`: архив её платформы из источника релиза, сверка по его `SHA256SUMS` здесь и там, передача частями через `hc exec` в свою папку, там — `install -keep-newer`. Машине, где эта сборка уже есть (`versions/V/.archive-sha256`), ничего не отправляется; отсюда — одна установка на машину за раз |
 | `herdr-tools install -from DIR -keep-newer` | Как `-from`, но более новый релиз остаётся в работе: этот ставится рядом и помечается использованным (`versions/V/.used`) |
-| `herdr-tools doctor [-json] [-on MACHINE]` | Проверка установки здесь или на машине (релизом, который работает здесь: его моды и вызывают там); код 1 при проблеме |
+| `herdr-tools doctor [-json] [-on MACHINE]` | Проверка установки, включая версию и API `ws`, `herdr-agents` и `herdr-bots`, здесь или на машине релизом, который там используют моды. Код 1 при проблеме |
 | `herdr-tools uninstall [-version V] [-on MACHINE]` | Убирает свои ссылки, свои строки в профиле login shell и папку данных; моды и layout удаляют в Herdr. `-version`: только этот релиз, не тот, что в работе. `-on`: на машине, релизом, который в работе там (`-version` нужен релиз, который его знает: этот или новее) |
 | `herdr-tools lsp ensure\|stop\|status` | Демон языковых серверов на Node из пакетов |
 | `herdr-tools lsp install [-source S] NAME...` | Пакеты LSP из источника релиза (или S — папки либо https-адреса) со сверкой SHA-256; Node приходит с первым. `-missing` — какие архивы понадобятся (JSON) |

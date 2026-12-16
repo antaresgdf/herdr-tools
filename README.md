@@ -8,7 +8,7 @@
 
 An environment for [Herdr](https://herdr.dev) that turns it into a place to work on code with agents:
 tasks that span several repositories, a code editor, a git panel, a sidebar grouped by project, agent
-settings and plan limits. The repository is a Herdr gallery entry: it is laid out like Herdr's home folder
+settings, plan limits and [bots](docs/bots.md). The repository is a Herdr gallery entry laid out like Herdr's home folder
 (`layouts/`, `mods/`, `keys.json`, `RECIPE.md`, `preview.png`).
 
 ![herdr-tools](preview.png)
@@ -91,6 +91,16 @@ The `herdr-agents` mod configures agents and shows what they cost.
 
 You see how much of the plan is left before you start one more agent. Details: [docs/agents.md](docs/agents.md).
 
+### Bots
+
+Open **Bots** beside **Files** and **Repos** to give Claude Code, Codex or Pi a lasting Home Chat, memory and
+skills on this computer. Ask a bot to report on a schedule, respond to Herdr events or watch a pull request.
+Answer questions in **Needs you** and review results and nightly memory changes in **Inbox**.
+Start with a [template](docs/bots.md#templates), delegate coding to [workers](docs/bots.md#workers) or connect a [private Telegram chat](docs/bots.md#telegram).
+
+**Bots run with your permissions, without a sandbox or per-action approvals.** Read the
+[trust and first-run guide](docs/bots.md#before-you-start) before creating one.
+
 ### Installs itself, checked
 
 The mods install the CLIs they need from a pinned GitHub release on first start and verify it by SHA-256.
@@ -124,11 +134,11 @@ Read ~/.config/herdr-app/AGENTS.md, then add this layout: herdr.dev/layouts/anta
 Until the entry is in the gallery, use `github.com/antaresgdf/herdr-tools` in place of the herdr.dev address.
 
 The agent follows the Herdr gallery rules. It reads the files and warns that the mods use the network and run
-programs. Then it copies the `herdr-ws` layout and the six mods from `mods/` into `~/.config/herdr-app/`, checks
+programs. Then it copies the `herdr-ws` layout and the seven mods from `mods/` into `~/.config/herdr-app/`, checks
 them (`herdr-app check`) and switches to the layout. Your previous layout stays: `ctrl-shift-l` switches back.
 
-The editor's keys are in `keys.json` at the root. If the agent did not merge them into yours, ask it:
-"merge keys.json from that repository into mine". It does not replace a key you already use without asking you.
+The editor and layout keys are in [keys.json](keys.json). If the agent did not merge them into yours,
+ask it to “merge keys.json from that repository into mine”. It asks before replacing a key you already use.
 
 From here the mods install the programs themselves. On first start they find a CLI missing and download the
 release from [GitHub Releases](https://github.com/antaresgdf/herdr-tools/releases) that the mods' `release.js`
@@ -138,16 +148,17 @@ notifications report the progress.
 
 If the install added `~/.local/bin` to `PATH`, a notification offers to restart Herdr (a button in the
 notification): Herdr reads the login shell's `PATH` when it starts, and until it restarts its agents and
-terminals do not see `ws` and `git`.
+terminals do not see `ws`, `herdr-bots` and `git`.
 
 ### What gets installed
 
 | Where | What |
 |---|---|
-| `${XDG_DATA_HOME:-~/.local/share}/herdr-tools/versions/<version>/` | the release: `bin/` (`ws`, `herdr-agents`, `herdr-tools`, `rg`), `lspd/`; on macOS also `git/` and `bin/git` |
+| `${XDG_DATA_HOME:-~/.local/share}/herdr-tools/versions/<version>/` | the release includes `bin/` (`ws`, `herdr-agents`, `herdr-bots`, `herdr-tools`, `rg`), `lspd/` and, on macOS, `git/` and `bin/git` |
 | `…/herdr-tools/current` | link to the release in use; the mods run the CLIs from here |
 | `…/herdr-tools/lsp/` | Node, language servers and the diagram renderer, on demand (see below) |
-| `~/.local/bin/ws`, `~/.local/bin/herdr-tools` | links to the CLIs for the terminal |
+| `~/.local/bin/ws`, `~/.local/bin/herdr-bots`, `~/.local/bin/herdr-tools` | links to the CLIs for the terminal |
+| `~/.local/share/herdr-bots/` | [Bot homes and private data](docs/bots.md#data-and-removal), independent of `XDG_DATA_HOME` |
 | `~/.local/bin/git` | only on a Mac without its own `git` (no Command Line Tools): link to the release's `git` |
 | login shell profile: `~/.zprofile` (zsh); the first of `~/.bash_profile`, `~/.bash_login`, `~/.profile` (bash); `~/.profile` (others) | only when the login shell's `PATH` lacks `~/.local/bin` (or has it after `/usr/bin` when `git` is installed): three lines marked `# herdr-tools`. fish is not edited: the install prints what to run (`fish_add_path`) |
 
@@ -172,14 +183,21 @@ Update: ask the agent to add the layout again and replace the old files. The new
 install it themselves. Roll back the same way, with the previous version's files from the repository's history:
 the mods install the release their `release.js` names.
 
+**On an existing installation, merge the new `layout:herdr-ws` bindings yourself** from
+[keys.json](keys.json) into `~/.config/herdr-app/keys.json`. Keep `cmd-w` set to `code.close` in
+`mod:code`. **Without the new bindings, ⌘W in the bot area closes the hidden space tab.**
+See [Home Chat and tabs](docs/bots.md#home-chat-and-tabs) for the shortcuts.
+
 ```sh
 herdr-tools doctor      # release, CLIs and their API, git, links, login shell PATH, LSP packages
-herdr-tools uninstall   # links, profile lines, data folder
+herdr-tools uninstall   # links, profile lines, herdr-tools data folder
 ```
 
 Uninstall in this order. First switch the layout (`ctrl-shift-l`) and remove the `herdr-ws` layout and the mods
 from `~/.config/herdr-app/`, as for any gallery entry. Then run `herdr-tools uninstall`. If you start with
-`uninstall`, the remaining mods install the release again on their next start.
+`uninstall`, the remaining mods install the release again on their next start. Uninstall stops the Bots
+daemon and prints the bot data path. Bot data, chats and other bot terminals stay. To delete a bot,
+use [Delete bot…](docs/bots.md#data-and-removal) before uninstalling.
 
 ### Language servers and diagrams on demand
 
@@ -192,7 +210,8 @@ List: `herdr-tools lsp ls`.
 
 ## What the mods do outside the window
 
-The full list, with the files written and the network destinations: [SECURITY.md](SECURITY.md).
+See [SECURITY.md](SECURITY.md) for file and network access and [Bots](docs/bots.md#before-you-start)
+for the permissions you give a bot.
 
 - They run programs: `git`, `sh`, `hc`, `open` (macOS) or `xdg-open` (Linux) and the release's CLIs. Installing
   the release also runs `curl` or `wget`, `tar`, `shasum` or `sha256sum`; the macOS Trash runs `osascript`.
@@ -201,6 +220,8 @@ The full list, with the files written and the network destinations: [SECURITY.md
   `api.anthropic.com`, `chatgpt.com`, `opencode.ai` and `api.z.ai` for the plan limits, as Orca does. It reads model prices from `raw.githubusercontent.com` (LiteLLM).
   Details: [docs/agents.md](docs/agents.md).
 - `ws message` (the **✦ Generate** button) sends the staged diff to the provider of the commit agent.
+- The layout starts `herdr-bots` in a local `hc` terminal. Bots can run agents and shell commands,
+  check plan limits and use `gh` to watch PRs. Conversations are logged in plain text.
 - They install the herdr-tools release from GitHub when a CLI is missing or has another API (`shared/env.js`),
   and write to `~/.local/bin` and, when needed, the login shell profile (see [What gets installed](#what-gets-installed)).
 - `herdr-tools lsp install` downloads packages from the release's source.
@@ -213,7 +234,8 @@ The full list, with the files written and the network destinations: [SECURITY.md
 | [How-to guides](docs/how-to.md) | how-to | share the config, add repositories, change origin, remote machines, project agents, repair |
 | [Troubleshooting](docs/troubleshooting.md) | how-to | `herdr-tools doctor`, PATH, tasks that refuse, limits, language servers |
 | [Concepts](docs/concepts.md) | explanation | projects and tasks, why a worktree per task, `ws check`, the release and its checks, clones of shipped mods |
-| [ws/README.md](ws/README.md) | reference | `ws` CLI: `.ws.json`, every command, `ws check` findings; `herdr-agents` and `herdr-tools` CLIs |
+| [Bots](docs/bots.md) | guide | `herdr-bots` panel and CLI, trust, chats, automations, items, Inbox, memory and Undo |
+| [ws/README.md](ws/README.md) | reference | `ws` commands, `.ws.json` and `ws check` findings, plus the `herdr-agents`, `herdr-bots` and `herdr-tools` CLIs |
 | [docs/ws-git.md](docs/ws-git.md) | reference | `ws-git` mod: Repos panel, history, diff tabs, New task, New space, Repositories |
 | [docs/sidebar.md](docs/sidebar.md) | reference | `sheet-side-ws` mod: spaces grouped by project |
 | [docs/code.md](docs/code.md) | reference | `code` mod: editor, Files panel, search, keys, limits |

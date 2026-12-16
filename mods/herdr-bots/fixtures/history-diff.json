@@ -1,0 +1,33 @@
+[
+  {
+    "path": "MEMORY.md",
+    "status": "M",
+    "lines": [
+      "@@ -3,4 +3,4 @@",
+      " ## Tests",
+      "-Проверять каждый шаг вручную.",
+      "+Проверки описаны в memory/api.md.",
+      " ",
+      " ## Releases"
+    ]
+  },
+  {
+    "path": "memory/api.md",
+    "status": "A",
+    "lines": [
+      "@@ -0,0 +1,3 @@",
+      "+# API",
+      "+",
+      "+Проверить тесты импорта перед выпуском."
+    ]
+  },
+  {
+    "path": "memory/old.md",
+    "status": "D",
+    "lines": [
+      "@@ -1,2 +0,0 @@",
+      "-# Old tests",
+      "-Run <<<local>>> tests."
+    ]
+  }
+]

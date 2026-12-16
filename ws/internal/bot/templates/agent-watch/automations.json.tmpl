@@ -1,0 +1,8 @@
+[
+  {
+    "id": "{{.Rule}}", "name": "Check an agent's work", "since": "{{.Since}}", "enabled": false,
+    "trigger": { "on": [{ "event": "herdr.agent_done", "project": {{.Project}} }] },
+    "prompt": "Use the agent-watch skill to review the diff, check the project and report the result.",
+    "runsIn": "new", "resultsTo": "herdr"
+  }
+]

@@ -1,6 +1,6 @@
-// One open file: a Herdr tab whose only pane is this view, as a file is an
-// editor tab in VS Code. The pane header shows the file's path (the pane is
-// named after it); below it come the toolbar, the banners, the find bar, the
+// One open file in a Herdr tab or the bot area's static block.
+// In a space the pane header shows the file's path.
+// Below it come the toolbar, the banners, the find bar, the
 // editor or viewer, the symbol description and the status bar. Language
 // features go through the language-server daemon, lspd, of the file's machine.
 //
@@ -10,7 +10,8 @@
 import { div, image } from "gpui-kit";
 import { v_flex, h_flex, Editor, InputState, Input, TextView } from "gpui-base";
 import {
-  props, theme, settings, panes, spaces, window, shared, setShared, run, nextCommand, watchFolder, checking, openOverlay, notify,
+  props, theme, settings, panes, spaces, window, shared, setShared, run, nextCommand, checking, openOverlay, notify, layout,
+  home, readTextFile,
 } from "herdr";
 import { Doc, changeOnDisk } from "./document.js";
 import { MarkdownPreview, widthMode, toggleWidth } from "./preview.js";
@@ -28,10 +29,12 @@ import {
   REQUESTS, postRequest, takeRequests, claimPane, registerFile, unregisterFile, rememberRecent, showPanel, spaceOf, workspaceOf,
   openFile, liveFiles, navRecord, navGo, navState, editRecord, lastEdit,
 } from "./context.js";
-import { menuHeight } from "./dialogs.js";
 import { icon, toolButton, textToggle, severityColor } from "./widgets.js";
 import { spinner } from "./ui.js";
-import { MODS } from "./contracts.js";
+import { BLOCKS, KEYS, MODS } from "./contracts.js";
+import { botView } from "./area.js";
+import { navigate } from "./navigation.js";
+import { DiskWatch } from "./watch.js";
 
 const LSP_DEBOUNCE = 200;
 const BACKUP_DEBOUNCE = 1000;
@@ -62,26 +65,61 @@ function replacedText(now) {
   return `On disk it is now ${what}. The editor keeps the text it had and does not write over that: copy the text to another file to keep it.`;
 }
 
+class BotDoc extends Doc {
+  constructor(path, config) {
+    super(path, null);
+    this.config = config;
+  }
+
+  async botID() {
+    try {
+      const id = JSON.parse(await readTextFile(this.config))?.id;
+      if (typeof id !== "string" || !id) throw new Error("Missing bot ID.");
+      return id;
+    } catch (e) {
+      throw new Error(`Cannot verify bot.json: ${e.message}`);
+    }
+  }
+
+  async readBackup() {
+    this.owner = await this.botID().catch(() => null);
+    return this.owner ? super.readBackup() : null;
+  }
+
+  async backup() {
+    if (this.owner) await super.backup();
+  }
+
+  async dropBackup() {
+    if (this.owner) await super.dropBackup();
+  }
+
+  backupFile() {
+    return super.backupFile().replace(/\.json$/, `-${encodeURIComponent(this.owner)}.json`);
+  }
+
+  async write(raw) {
+    if (!this.owner) throw new Error("The bot ID was unavailable when this file opened. Copy your edits before reopening it.");
+    if (await this.botID() !== this.owner) throw new Error("The bot has changed. Reopen the file.");
+    return super.write(raw);
+  }
+}
+
 export class FileView {
   constructor(cx) {
     const p = props();
-    const space = spaceOf(p.space);
-    this.path = p.path;
+    this.bot = Boolean(p.bot);
+    const space = this.bot ? null : spaceOf(p.space);
     this.space = space?.id ?? null;
     // The file's own machine, null for here: with its space closed, space is the shown one, maybe elsewhere.
     this.machine = "machine" in p ? p.machine : space?.machine ?? null;
-    this.root = p.root ?? null;
     this.preview = Boolean(p.preview) && localStorage.getItem("pinned") !== "true";
     this.handle = cx.focus_handle();
     this.replies = new Replies();
-    this.doc = /** @type {OpenDoc} */ (new Doc(this.path, this.machine));
-    this.doc.queued = true;
-    this.find = null;
-    this.hover = null;
+    this.disk = new DiskWatch((paths, cx) => this.changedOnDisk(paths, cx));
+    this.openDocument(p);
     this.servers = [];
-    this.cursor = null;
     this.statusWidth = null; // the status bar's width in the pixels the view writes, for its fields to fit
-    this.markdown = null; // the Markdown preview with its diagrams, once shown
     this.published = "";
     // Requests made before this copy started are old, except a recent one
     // for its file: the request that opened this tab (a line, the preview's place).
@@ -111,8 +149,19 @@ export class FileView {
         cx.notify();
       });
     }
-    else this.watchDue = true;
     if (!this.root && space) this.findRoot(space, cx);
+  }
+
+  openDocument(p) {
+    this.path = this.bot ? shared(KEYS.botsTab) : p.path;
+    this.root = this.bot ? dirname(this.path) : p.root ?? null;
+    let bots = home() + "/.local/share/herdr-bots/bots";
+    const prefix = this.path.slice(0, bots.length);
+    if (window()?.platform === "macos" && prefix.toLowerCase() === bots.toLowerCase()) bots = prefix;
+    const slug = !this.machine && relative(bots, this.path)?.split("/")[0];
+    this.doc = /** @type {OpenDoc} */ (slug ? new BotDoc(this.path, `${bots}/${slug}/bot.json`) : new Doc(this.path, this.machine));
+    this.doc.queued = true;
+    this.find = this.hover = this.cursor = this.lastPlace = this.markdown = null;
   }
 
   // findRoot works out the file's workspace. A machine away or busy is asked
@@ -145,6 +194,7 @@ export class FileView {
   }
 
   focusedPane() {
+    if (this.bot) return botView(layout()) === BLOCKS.botCode;
     return Boolean(this.pane && panes().find((p) => p.pane === this.pane)?.focused);
   }
 
@@ -162,10 +212,19 @@ export class FileView {
 
   async load(cx) {
     const doc = this.doc;
+    // Followed before it is read: a change in between is looked at below.
+    if (!this.machine) await this.watch().catch(() => { /* read all the same */ });
+    cx.notify();
+    if (this.doc !== doc || this.closed) return;
     await doc.load((d, cx) => this.onEdit(cx));
     if (this.doc !== doc) return;
+    if (this.bot && this.focusedPane()) this.focusEditor();
     cx.notify();
     await this.attachLsp(cx);
+    if (this.changedWhileLoading) {
+      this.changedWhileLoading = false;
+      await this.reloadFromDisk(cx);
+    }
   }
 
   // attachLsp hands the file to its language server, once the daemon runs.
@@ -238,7 +297,7 @@ export class FileView {
     cx.timer.after(LSP_DEBOUNCE, (cx) => {
       if (doc.editGen !== gen || !doc.state) return;
       const here = this.place();
-      if (here) editRecord(this.space, here);
+      if (here && !this.bot) editRecord(this.space, here);
       const changed = doc.updateDirty();
       if (doc.lsp) this.lsp?.change(doc.path, doc.text());
       if (this.find) this.refreshFind();
@@ -294,8 +353,8 @@ export class FileView {
       title: `${doc.name} changed on disk`,
       body: c.kind === "save" ? "The file was changed outside the editor after you opened it. Saving would overwrite that change." : "The file was changed outside the editor while you have unsaved changes.",
       diff: unified(disk, doc.text(), { from: `${doc.name} (on disk)`, to: `${doc.name} (editor)` }),
-      buttons: [{ id: "cancel", label: "Cancel" }, { id: "disk", label: "Use Disk Version", kind: "danger" }, { id: "mine", label: "Overwrite with Mine", kind: "primary" }],
-    }, { width: 0.7, height: 0.7 });
+      buttons: [{ id: "cancel", label: "Cancel" }, { id: "disk", label: "Reload from Disk", kind: "danger" }, { id: "mine", label: "Overwrite with Mine", kind: "primary" }],
+    }, { width: 0.7 });
     if (choice === "disk") return this.useDisk(cx);
     if (choice !== "mine") return;
     doc.keepMine(c);
@@ -320,14 +379,14 @@ export class FileView {
     cx.notify();
   }
 
-  // close closes this file's tab, asking about unsaved changes first.
+  // The bot block stays mounted. Release its file before handing control back.
   async close(cx) {
     const doc = this.doc;
     if (doc.dirty) {
       const choice = await this.replies.ask("confirm", {
         title: `Save changes to ${doc.name}?`, body: "Your changes are lost if you don't save them.",
         buttons: [{ id: "cancel", label: "Cancel" }, { id: "discard", label: "Don't Save", kind: "danger" }, { id: "save", label: "Save", kind: "primary" }],
-      }, { width: 420, height: 150 });
+      }, { width: 420 });
       if (choice === "save") {
         if (!(await this.save(cx))) return;
         doc.updateDirty();
@@ -339,32 +398,43 @@ export class FileView {
       else if (choice === "discard") { doc.dirty = false; await doc.dropBackup(); }
       else return;
     }
+    if (this.bot) {
+      this.disk.stop();
+      if (doc.lsp) this.lsp.closeDoc(doc.path);
+      doc.release();
+      this.path = null;
+      return true;
+    }
     const tab = this.myTab();
     if (tab) run("tab.close", { id: tab, confirmed: true });
   }
 
   // --- disk changes ---
 
-  // The file's folder is watched (a busy workspace, a home folder, would
-  // wake every editor); on another machine the file is polled.
-  watch(cx) {
-    const dir = dirname(this.path);
-    cx.spawn(async (cx) => {
-      while (!this.closed) {
-        this.watching = watchFolder(dir);
-        let changed;
-        try { changed = await this.watching; } catch { return; }
-        if (this.closed) return;
-        if (changed.includes(this.path) || changed.includes(dir)) await this.reloadFromDisk(cx);
-        await cx.sleep(250); // a burst of writes settles first
-      }
-    });
+  // watch follows the file's folder (a busy workspace, a home folder, would
+  // wake every editor), and the folder of the file a link names; on another
+  // machine the file is polled.
+  async watch() {
+    const doc = this.doc, { folder, file } = await io.filePlace(this.path);
+    if (this.doc !== doc || this.closed) return;
+    const folders = [...new Set([folder, dirname(file)])];
+    // A disk here may ignore the case of names: so does the comparison.
+    this.places = new Set([...folders, `${folder}/${this.name}`, file].map((p) => p.toLowerCase()));
+    this.disk.follow(folders);
+  }
+
+  async changedOnDisk(paths, cx) {
+    if (paths.some((p) => this.places.has(p.toLowerCase()))) await this.reloadFromDisk(cx);
   }
 
   async reloadFromDisk(cx) {
     const doc = this.doc;
-    if (doc.kind !== "text") return;
+    if (doc.kind === "loading") { this.changedWhileLoading = true; return; }
     try {
+      if (doc.kind !== "text") {
+        if (await doc.changed() && this.doc === doc && !this.closed) await this.load(cx);
+        return;
+      }
       if (await doc.reload() && doc.lsp) this.lsp?.change(doc.path, doc.text());
     } catch { /* the next change or poll tries again */ }
     cx.notify();
@@ -466,7 +536,7 @@ export class FileView {
   async renameSymbol(cx) {
     if (!this.lspReady()) return;
     const pos = this.position(), old = this.symbolAt();
-    const name = await this.replies.ask("prompt", { title: "Rename symbol", value: old, select: { start: 0, end: old.length }, buttons: [{ id: "cancel", label: "Cancel" }, { id: "ok", label: "Rename", kind: "primary" }] }, { width: 420, height: 150 });
+    const name = await this.replies.ask("prompt", { title: "Rename symbol", value: old, select: { start: 0, end: old.length }, buttons: [{ id: "cancel", label: "Cancel" }, { id: "ok", label: "Rename", kind: "primary" }] }, { width: 420 });
     if (!name || name === old || name === "cancel") return;
     try {
       const edit = await this.lsp.request("rename", { path: this.path, ...pos, newName: name });
@@ -559,7 +629,7 @@ export class FileView {
     }
     if (!actions.length) { notify({ title: label, body: "No actions available here.", level: "info", timeout: 2500 }); return; }
     const items = actions.map((a) => ({ id: a.id, label: (a.isPreferred ? "★ " : "") + a.title, disabled: a.disabled?.reason ?? false }));
-    const choice = await this.replies.ask("menu", { items }, { kind, width: 380, height: Math.min(600, menuHeight(items)) });
+    const choice = await this.replies.ask("menu", { items }, { kind, width: 380 });
     if (!choice) return;
     try {
       await this.applyEdit(await this.lsp.request("applyCodeAction", { id: choice }), cx, label);
@@ -620,7 +690,7 @@ export class FileView {
       ...(doc.lang.viewer === "markdown" ? [{ separator: true }, { id: "preview", label: doc.mode === "preview" ? "Show Source" : "Open Preview", keys: "⇧⌘V" },
         ...(doc.mode === "preview" ? [{ id: "markdownWidth", label: widthMode() === "page" ? "Full Width" : "Page Width" }] : [])] : []),
     ];
-    const choice = await this.replies.ask("menu", { items }, { kind, width: 260, height: menuHeight(items) });
+    const choice = await this.replies.ask("menu", { items }, { kind, width: 260 });
     if (!choice) return;
     if (choice === "copyPath") cx.write_to_clipboard(this.path);
     else if (choice === "copyRel") cx.write_to_clipboard(this.rel());
@@ -723,8 +793,15 @@ export class FileView {
     const doc = this.doc;
     switch (command) {
       case "save": return this.save(cx);
-      case "saveAll": return this.saveAll();
-      case "close": return this.close(cx);
+      case "saveAll": return this.bot ? this.save(cx) : this.saveAll();
+      case "close": return this.bot ? undefined : this.close(cx);
+      case "leave": {
+        if (!this.bot) return;
+        const steps = shared(KEYS.botsNext);
+        setShared(KEYS.botsNext, null);
+        if (await this.close(cx)) navigate({ steps });
+        return;
+      }
       case "keep": return this.keep();
       case "find": return this.openFind(false, cx);
       case "replace": return this.openFind(true, cx);
@@ -739,7 +816,12 @@ export class FileView {
       case "rename": return this.renameSymbol(cx);
       case "back": return this.go(-1, cx);
       case "forward": return this.go(1, cx);
-      case "searchFiles": return showPanel("search", { query: doc.state ? this.selectionText() : "" });
+      case "searchFiles": {
+        const bot = this.bot || doc instanceof BotDoc;
+        if (bot && spaceOf(this.space)?.machine !== null)
+          return notify({ title: "Find in Files", body: "Select a local space or use ⌘F to search this bot file.", level: "info" });
+        return showPanel("search", { query: doc.state ? this.selectionText() : "", bot });
+      }
       case "reveal": return showPanel("files", { reveal: this.path });
       case "markdownWidth": if (doc.lang.viewer === "markdown") toggleWidth(); return;
       case "preview": {
@@ -789,7 +871,7 @@ export class FileView {
       return;
     }
     openOverlay({
-      mod: MODS.code, kind: "dialog", width: 640, height: 440,
+      mod: MODS.code, kind: "dialog", width: 640,
       props: { view: "picker", prefix, pane: this.pane, space: this.space, machine: this.machine, root: this.root, path: this.path, lsp: Boolean(this.doc.lsp) },
     });
   }
@@ -801,7 +883,8 @@ export class FileView {
   sync(cx) {
     this.replies.poll();
     if (checking()) return;
-    if (!this.pane) {
+    if (this.bot && !this.path) this.openDocument(props());
+    if (!this.bot && !this.pane) {
       this.pane = claimPane(this.space);
       if (this.pane) this.named = null;
     }
@@ -822,9 +905,9 @@ export class FileView {
       this.pendingEdits = null;
       cx.timer.after(0, (cx) => { for (const edits of all) this.applyEdits(edits); cx.notify(); });
     }
+    this.disk.start(cx);
     if (this.doc.queued) { this.doc.queued = false; cx.spawn(async (cx) => this.load(cx)); }
     else if (this.doc.revealDue && this.doc.kind === "text") this.reveal(cx);
-    if (this.watchDue && this.doc.kind === "text") { this.watchDue = false; this.watch(cx); }
     // The save took a change on disk after it (Doc.save): the language server gets the new text too.
     if (this.doc.reloadedText) {
       this.doc.reloadedText = false;
@@ -833,6 +916,15 @@ export class FileView {
     if (this.pollDue) {
       this.pollDue = false;
       if (!this.polling) { this.polling = true; cx.spawn(async (cx) => { try { await this.reloadFromDisk(cx); } finally { this.polling = false; } }); }
+    }
+    if (this.bot) {
+      const tabs = /** @type {any[]} */ (shared(KEYS.botsTabs));
+      const tab = tabs.find(t => t.path === this.path);
+      if (tab && Boolean(tab.dirty) !== this.doc.dirty) {
+        tab.dirty = this.doc.dirty;
+        setShared(KEYS.botsTabs, tabs);
+      }
+      return;
     }
     if (!this.pane) return;
     const tab = this.myTab();
@@ -918,7 +1010,7 @@ export class FileView {
       cx.notify();
     });
     return this.renderBar(t, "kept", "warning", "Unsaved changes from an earlier session are kept, but the file changed on disk since.", [
-      ["compare", "Compare", () => this.replies.ask("compare", { title: `${doc.name}: kept changes`, diff: unified(doc.text(), text, { from: "editor", to: "kept changes" }), buttons: [{ id: "close", label: "Close", kind: "primary" }] }, { width: 0.7, height: 0.7 })],
+      ["compare", "Compare", () => this.replies.ask("compare", { title: `${doc.name}: kept changes`, diff: unified(doc.text(), text, { from: "editor", to: "kept changes" }), buttons: [{ id: "close", label: "Close", kind: "primary" }] }, { width: 0.7 })],
       ...(doc.editable ? [["restore", "Restore", act(() => doc.restoreKept())]] : []),
       ["discard", "Discard", act(() => doc.discardKept())]]);
   }
@@ -932,7 +1024,7 @@ export class FileView {
     if (c.kind === "replaced") return bar("warning", replacedText(c.now), []);
     return bar("warning", c.kind === "save" ? "The file changed on disk; it was not saved." : "The file changed on disk while you have unsaved changes.", [
       ["resolve", "Compare…", (cx) => cx.spawn(async (cx) => this.resolveConflict(cx))],
-      ["reload", "Use Disk Version", (cx) => cx.spawn(async (cx) => this.useDisk(cx))],
+      ["reload", "Reload from Disk", (cx) => cx.spawn(async (cx) => this.useDisk(cx))],
       ["mine", "Keep Mine", () => doc.keepMine()]]);
   }
 
@@ -1134,7 +1226,7 @@ export class FileView {
 
   async closeView() {
     this.closed = true;
-    this.watching?.cancel();
+    this.disk.stop();
     const doc = this.doc;
     if (doc.dirty) {
       await doc.backup().catch(() => {});
@@ -1148,6 +1240,9 @@ export class FileView {
     if (this.pane && !panes().some((p) => p.pane === this.pane)) unregisterFile(this.pane);
     // A save that still runs may yet write that text: it says itself when it cannot.
     if (doc.saving) await doc.running.catch(() => {});
-    if (doc.dirty) notify({ title: `${doc.name} was closed with unsaved changes`, body: "They are kept: open the file again to get them back.", level: "warning" });
+    if (doc.dirty) {
+      const body = doc instanceof BotDoc && !doc.owner ? "No draft was saved because the bot ID is unknown." : "They are kept: open the file again to get them back.";
+      notify({ title: `${doc.name} was closed with unsaved changes`, body, level: "warning" });
+    }
   }
 }

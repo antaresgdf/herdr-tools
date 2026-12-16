@@ -1,0 +1,9 @@
+[
+  {
+    "id": "{{.Rule}}", "name": "Review requests", "since": "{{.Since}}", "enabled": false,
+    "trigger": { "schedule": "hourly" },
+    "precheck": "echo 'Set the repository in Home Chat first.' >&2; exit 1",
+    "prompt": "Use the pr-review skill to review each requested PR and report risks and missing tests with file and line.",
+    "runsIn": "new", "resultsTo": "herdr"
+  }
+]

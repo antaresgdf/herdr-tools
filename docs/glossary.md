@@ -34,6 +34,21 @@ words in the last column untranslated. Термины документации �
 | API | API | the version of the contract between the mods and the CLIs |
 | agent | агент | a coding agent in Herdr: Claude Code, Codex… |
 | default agent | агент по умолчанию | the agent marked with a star in Agents settings |
+| bot | бот | a local Claude Code or Codex agent with its own home, memory and skills |
+| bot home | дом бота | the folder the agent starts in, under `~/.local/share/herdr-bots/bots/` |
+| slug | короткое имя папки (slug) | the bot's folder name, used with `-bot` in the CLI |
+| Home Chat | Home Chat | the bot's main conversation, shared across spaces |
+| automation, rule | автоматизация, правило | a request triggered by a schedule, event or one-time wait |
+| run | запуск | one attempt to carry out a queued request |
+| item | дело | a numbered commitment with a completion criterion and a record of progress |
+| worker | воркер | an agent the bot starts for an item in a separate terminal outside the bot home |
+| bot template | шаблон бота | instructions, a skill and an automation to try in a new bot |
+| Needs you | Needs you | item questions and terminals waiting for input |
+| Inbox | входящие (Inbox) | results, errors and memory summaries from all bots |
+| hook | хук | an agent callback that reports a session, prompt or answer |
+| journal | журнал | a bot's record of sessions, prompts and answers |
+| tidy-up, reviewer | уборка памяти, ревьюер | a two-pass memory review and the agent that checks and corrects the draft |
+| Undo | отмена (Undo) | reversing one entry in a bot's file history |
 | task agent, commit agent | агент задач, агент коммитов | the project's profiles in `.ws.json` `agents` |
 | effort | effort | the agent's reasoning level (`low`, `high`…) |
 | plan limits | лимиты плана | the session and weekly windows of an agent's plan: Claude, ChatGPT (Codex), OpenCode Go, GLM Coding Plan |

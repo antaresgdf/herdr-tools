@@ -86,9 +86,9 @@ function freshDir(dir) {
   return dir;
 }
 
-function buildGo(version, { os, arch }, binDir) {
+export function buildGo(version, { os, arch }, binDir) {
   // bin/git runs the git in git/: macOS only (see gitFor).
-  const cmds = [["ws", "ws"], ["herdr-agents", "herdr-agents"], ["herdr-tools", "herdr-tools"], ...(os === "darwin" ? [["herdr-git", "git"]] : [])];
+  const cmds = [["ws", "ws"], ["herdr-agents", "herdr-agents"], ["herdr-bots", "herdr-bots"], ["herdr-tools", "herdr-tools"], ...(os === "darwin" ? [["herdr-git", "git"]] : [])];
   for (const [cmd, out] of cmds) {
     run("go", ["build", "-trimpath", "-ldflags", `-s -w -X herdr-tools/ws/internal/version.Version=${version}`, "-o", join(binDir, out), `./cmd/${cmd}`], {
       cwd: join(ROOT, "ws"),

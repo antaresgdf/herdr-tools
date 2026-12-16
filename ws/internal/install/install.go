@@ -63,6 +63,16 @@ func Install(ctx context.Context, opts Options) error {
 	if err := validRelease(rel); err != nil {
 		return fmt.Errorf("nothing was changed: %w", err)
 	}
+	for name := range strings.FieldsSeq(releaseCLIs) {
+		path := filepath.Join(opts.From, "bin", name)
+		info, err := os.Stat(path)
+		if err != nil {
+			return fmt.Errorf("nothing was changed: %w", err)
+		}
+		if !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
+			return fmt.Errorf("nothing was changed: %s is not executable", path)
+		}
+	}
 	out := opts.Out
 	if out == nil {
 		out = io.Discard
@@ -99,6 +109,11 @@ func Install(ctx context.Context, opts Options) error {
 	if err := stop(ctx); err != nil {
 		return fmt.Errorf("stop the language-server daemon: %w", err)
 	}
+	releaseBots, err := stopBots(ctx, p)
+	if err != nil {
+		return fmt.Errorf("stop the Bots daemon: %w", err)
+	}
+	defer releaseBots()
 
 	run, err := newRunDir(p)
 	if err != nil {

@@ -1,9 +1,20 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { arMember, herdrVersions, keptGit, npmArch, packageEntry, PLATFORMS } from "./dist.mjs";
+import { arMember, buildGo, currentPlatform, herdrVersions, keptGit, npmArch, packageEntry, PLATFORMS } from "./dist.mjs";
+import { API } from "../shared/tools.js";
+
+test("the release builds herdr-bots with the mods' API and the release version", (t) => {
+  const bin = mkdtempSync(join(tmpdir(), "herdr-bin-"));
+  t.after(() => rmSync(bin, { recursive: true, force: true }));
+  buildGo("9.8.7", currentPlatform(), bin);
+  const info = execFileSync(join(bin, "herdr-bots"), ["version"], { encoding: "utf8", env: { HOME: bin } });
+  assert.deepEqual(JSON.parse(info), { version: "9.8.7", api: API });
+  assert.equal(API, 13);
+});
 
 test("the macOS git keeps git's programs and drops Git Credential Manager", () => {
   for (const name of ["git", "git-remote-https", "git-lfs", "git-credential-store", "mergetools", "scalar"]) assert.ok(keptGit(name), name);

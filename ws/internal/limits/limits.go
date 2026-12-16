@@ -95,6 +95,10 @@ func All(client *http.Client) []Provider {
 	return []Provider{NewClaude(client), NewCodex(client), NewOpenCode(client)}
 }
 
+var botProviders = All(&http.Client{Timeout: 20 * time.Second})
+
+func ForBot(key string) (Provider, bool) { return Lookup(botProviders, key) }
+
 // Lookup finds a provider of providers by its name.
 func Lookup(providers []Provider, name string) (Provider, bool) {
 	for _, p := range providers {

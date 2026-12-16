@@ -99,8 +99,9 @@ The ws-git dialog specs are in `shared/dialogs.js`; the fork gets a copy (`share
 
 ## Clones of shipped mods
 
-The `herdr-ws` layout does not refer to the shipped mods it changes: in place of `sheet-tabs` and `new-menu` it
-uses the clones `sheet-tabs-ws` and `new-menu-ws` (`tools/clones.json`).
+The `herdr-ws` layout uses three forks of shipped mods (`tools/clones.json`) — `sheet-side-ws`,
+`sheet-tabs-ws` and `new-menu-ws`. The tab row leaves room for [bot tabs](bots.md#home-chat-and-tabs),
+clears the space tab highlight while a bot is selected and has its own popup for hidden tabs.
 
 - **A fork** (`"fork": true`) is a clone we change. `upstream/<clone>/` holds the clone as it was made from the
   shipped mod the fork branched from. `make sync-upstream` does a three-way merge (`git merge-file`): the
@@ -116,13 +117,13 @@ uses the clones `sheet-tabs-ws` and `new-menu-ws` (`tools/clones.json`).
     and `sheet-tabs-ws` opens its own menus;
   - `shared`/`setShared` move the mod's own keys (`new-menu.agents` → `new-menu-ws.agents`), so the shipped menu
     of other layouts does not see the filtered cache.
-- `mods/<clone>/` is a snapshot of the shipped mod with the import rewritten, plus the shim and its modules from
-  `shared/`. The clone's `mod.json` records `cloned_from`: the Herdr version and the file hashes from `installed.json`.
+- Each fork in `mods/<clone>/` includes our changes to the snapshot, the shim and its modules from `shared/`.
+  In `mod.json`, `cloned_from` records the Herdr version and file hashes from `installed.json`.
 - After a Herdr update the Agents settings dialog shows a warning when a shipped mod changed, and
   `make check-upstream` exits with code 1. Then:
 
   ```sh
-  make sync-upstream   # copies the shipped mods again, rewrites the import, tests, install, herdr-app check
+  make sync-upstream   # refreshes snapshots, merges forks, runs make check
   ```
 
   The sync refuses and keeps the old snapshot when a shipped mod imports `herdr` other than in one line

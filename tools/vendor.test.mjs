@@ -106,7 +106,7 @@ test("snapshots import the shim, never herdr", () => {
 
 test("rewrite refuses a shipped file named like a file the clone gets from shared/", () => {
   const clone = { from: "new-menu", to: "new-menu-ws" };
-  assert.deepEqual(addedNames(clone), ["herdr.js", "clonekit.js", "clones.js", "catalog.js", "dialogs.js", "contracts.js"]);
+  assert.deepEqual(addedNames(clone), ["herdr.js", "clonekit.js", "clones.js", "catalog.js", "dialogs.js", "contracts.js", "area.js", "navigation.js"]);
   const { errors } = rewrite(files({ "main.js": "", "dialogs.js": "" }), clone, addedNames(clone));
   assert.match(errors.join("\n"), /dialogs\.js has the name of a clone file/);
 });

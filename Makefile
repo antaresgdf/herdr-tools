@@ -1,9 +1,10 @@
-.PHONY: all lint test types dist install herdr uninstall check check-linux herdr-check release publish sync-shared sync-upstream check-upstream measure-remote
+.PHONY: all lint test types dist install herdr uninstall check check-linux check-bots check-chat eval-bots herdr-check release publish sync-shared sync-upstream check-upstream measure-remote
 
 # Herdr's home: HERDR_APP_HOME when set, as for Herdr itself.
 HERDR_HOME ?= $(or $(HERDR_APP_HOME),$(HOME)/.config/herdr-app)
 MODS := $(notdir $(wildcard mods/*))
 JS := $(shell find mods shared tools -name '*.js' -o -name '*.mjs')
+PI_EXTENSIONS := ws/internal/agent/pi-guard.js
 
 all: lint test
 
@@ -18,8 +19,9 @@ types:
 
 lint: node_modules types
 	node tools/sync-shared.mjs check
-	@for f in $(JS); do node --check "$$f" || exit 1; done
+	@for f in $(JS) $(PI_EXTENSIONS); do node --check "$$f" || exit 1; done
 	npx tsc -p jsconfig.json
+	npx tsc --ignoreConfig --allowJs --checkJs --strict --noEmit --target es2022 --module esnext --moduleResolution bundler tools/pi.d.ts $(PI_EXTENSIONS)
 	node --input-type=module -e "import { INSTALL } from './shared/bootstrap.js'; process.stdout.write(INSTALL)" | sh -n
 	$(MAKE) -C ws lint
 	$(MAKE) -C lspd lint
@@ -56,6 +58,19 @@ publish:
 # the CLIs, the mods' command under dash, Node and the language servers.
 check-linux: dist
 	cd ws && HERDR_TOOLS_DIST="$(CURDIR)/dist" go test -count=1 -run Container -v -timeout 25m ./internal/install
+
+# Bots end to end with hc 0.1.23 and Python 3.9+. Uses a private core, HOME and test agents.
+check-bots:
+	cd ws && python3 -Bu integration/bots.py
+
+# macOS, private core, real Codex and Claude Code with a loopback provider.
+check-chat:
+	cd ws && python3 -Bu integration/chat_cli.py
+	cd ws && python3 -Bu integration/chat_agents.py
+
+# Live memory prompt checks: make eval-bots AGENT=codex or AGENT=claude.
+eval-bots:
+	cd ws && BOTS_AGENT="$(or $(AGENT),codex)" go test -tags botevals -v -count=1 -timeout 45m ./internal/botevals
 
 uninstall:
 	"$(HOME)/.local/bin/herdr-tools" uninstall

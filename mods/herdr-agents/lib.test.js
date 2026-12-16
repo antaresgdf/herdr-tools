@@ -424,7 +424,7 @@ test("taskAgents offers installed agents not turned off and picks the default on
 });
 
 test("settingsDialog opens Agents settings at a tab", () => {
-  assert.deepEqual(settingsDialog("usage"), { mod: "herdr-agents", kind: "dialog", width: 640, height: 560, props: { view: "settings", tab: "usage" } });
+  assert.deepEqual(settingsDialog("usage"), { mod: "herdr-agents", kind: "dialog", width: 640, props: { view: "settings", tab: "usage" } });
   assert.deepEqual(settingsDialog().props, { view: "settings" });
 });
 

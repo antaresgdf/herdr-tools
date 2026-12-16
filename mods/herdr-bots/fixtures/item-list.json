@@ -1,0 +1,86 @@
+[
+  {
+    "n": 41,
+    "bot": "41620000-d23b-4a36-a629-d7fce83501b7",
+    "title": "Выпустить acme-api",
+    "description": "Проверки прошли. В 15:00 начнётся окно обслуживания.",
+    "doneMeans": "Версия доступна, проверка после выпуска прошла.",
+    "createdAt": "2026-12-12T11:51:00+03:00",
+    "chat": {
+      "conversation": "aaaf3805-42ee-455d-83b2-20580f20df78",
+      "session": "", "terminal": ""
+    },
+    "status": "needs_you",
+    "updatedAt": "2026-12-12T11:57:00+03:00",
+    "ask": {
+      "question": "Когда начать выпуск?",
+      "options": [
+        "В 15:00",
+        "Завтра"
+      ],
+      "recommended": "В 15:00",
+      "askedAt": "2026-12-12T11:57:00+03:00"
+    }
+  },
+  {
+    "n": 42,
+    "bot": "41620000-d23b-4a36-a629-d7fce83501b7",
+    "title": "Проверить исправление",
+    "description": "PR готов к ревью.",
+    "doneMeans": "Проверки прошли.",
+    "createdAt": "2026-12-12T11:51:00+03:00",
+    "chat": {
+      "conversation": "aaaf3805-42ee-455d-83b2-20580f20df78",
+      "session": "", "terminal": ""
+    },
+    "status": "waiting",
+    "updatedAt": "2026-12-12T11:56:00+03:00",
+    "waiting": {
+      "note": "Жду завершения CI",
+      "wake": "a_KGTUHTXWKEDWB64E4WYEO6VQ34"
+    }
+  },
+  {
+    "n": 40,
+    "bot": "41620000-d23b-4a36-a629-d7fce83501b7",
+    "title": "Разобрать отчёт",
+    "description": "Два новых замечания.",
+    "doneMeans": "Названы причины и исправления.",
+    "createdAt": "2026-12-12T11:51:00+03:00",
+    "chat": {
+      "conversation": "aaaf3805-42ee-455d-83b2-20580f20df78",
+      "session": "", "terminal": ""
+    },
+    "status": "working",
+    "updatedAt": "2026-12-12T11:54:00+03:00"
+  },
+  {
+    "n": 43,
+    "bot": "41620000-d23b-4a36-a629-d7fce83501b7",
+    "title": "Обновить инструкцию",
+    "description": "После выпуска.",
+    "doneMeans": "В инструкции указана новая версия.",
+    "createdAt": "2026-12-12T11:51:00+03:00",
+    "chat": {
+      "conversation": "aaaf3805-42ee-455d-83b2-20580f20df78",
+      "session": "", "terminal": ""
+    },
+    "status": "planned",
+    "updatedAt": "2026-12-12T11:58:00+03:00"
+  },
+  {
+    "n": 39,
+    "bot": "41620000-d23b-4a36-a629-d7fce83501b7",
+    "title": "Подготовить список изменений",
+    "description": "Для владельца.",
+    "doneMeans": "Отчёт отправлен.",
+    "createdAt": "2026-12-12T11:51:00+03:00",
+    "chat": {
+      "conversation": "aaaf3805-42ee-455d-83b2-20580f20df78",
+      "session": "", "terminal": ""
+    },
+    "status": "done",
+    "updatedAt": "2026-12-12T11:53:00+03:00",
+    "closedAt": "2026-12-12T11:53:00+03:00"
+  }
+]

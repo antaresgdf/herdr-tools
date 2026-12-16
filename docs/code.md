@@ -8,7 +8,7 @@ search, code navigation through language servers (LSP), Markdown preview with Me
 - `mods/code/` — the `code` mod (installed into `~/.config/herdr-app/mods/code`).
 - `lspd/` — the language-server daemon (see [lspd/README.md](../lspd/README.md),
   protocol — [lspd/PROTOCOL.md](../lspd/PROTOCOL.md)). `herdr-tools lsp ensure` starts it.
-- `keys.json` at the repository root — the editor's keys; on install the agent merges them into Herdr's `keys.json`.
+- [keys.json](../keys.json) holds editor, global and [layout keys](bots.md#home-chat-and-tabs).
 
 ## Install
 
@@ -30,7 +30,7 @@ panel and the **Files** button in the tab row.
     Match case (Aa), whole word (ab), regex (.*), include/exclude filters. Searches as you type.
   - *Problems* — errors and warnings of the language servers for open files.
   - *References* — results of "Find all references" and of several definitions.
-- **A file is a Herdr tab**, like an editor tab in VS Code: beside the space's terminals and agents, and Herdr
+- **A project file is a Herdr tab**, like an editor tab in VS Code: beside the space's terminals and agents, and Herdr
   switches them with its own keys (⇧⌘[ / ⇧⌘]). The pane title is the file's path in the project, the tab name is
   the file name (`● ` before it — unsaved edits). You can split a terminal next to it.
   - Preview: a file opened with one click replaces the previous preview. An edit, a second click, Enter or
@@ -42,8 +42,8 @@ panel and the **Files** button in the tab row.
     cursor (the most severe one), Ln/Col, indentation, line ending, language, language server state. A narrow bar
     hides the line ending first, then indentation, language, Ln/Col. A Markdown preview shows no Ln/Col,
     indentation or line ending.
-  - Closing a tab with Herdr's cross does not ask about unsaved text: the edits are kept as a backup and come back
-    the next time the file opens (a notification says so). ⌘W in the editor asks.
+  - Closing a space tab with Herdr's cross skips the prompt. Backed-up edits return with a notification
+    when you reopen the file. For a bot file, this requires a known bot UUID. ⌘W in the editor asks.
   - Markdown opens as a preview (links to files open in the editor). ⇧⌘V, the button in the toolbar, the
     context menu or the palette command "Code: Toggle Markdown Preview" switch between the preview and the source.
     The preview is a centered page (up to 900 px) or the pane's full width: the toolbar button, the context menu
@@ -61,6 +61,10 @@ panel and the **Files** button in the tab row.
     Binary and too large files do not open.
   - An agent or a script opens a file the same way:
     `herdr-app do tab.new '{"name":"main.go","mod":"code","props":{"view":"editor","id":"x1","path":"/abs/main.go","line":12}}'`.
+- Files opened from a bot's settings use the [bot tabs](bots.md#home-chat-and-tabs). The editor asks
+  about unsaved changes before you leave a bot file. Files keeps the space's folder and machine.
+  **Find in Files** keeps selections from bot files local, even after you edit the query.
+  Switching to a remote workspace clears that query.
 - **Quick Open** (⌘P in the editor, palette "Code: Go to File…"): fuzzy file search (`main.go:12` — to a line),
   `:` — line, `@` — symbol in the file, `#` — symbol in the project. An empty query lists recent files.
 - **Links in the terminal**: ⌘-click on `path:line:col` opens the file in its space. Folders and binary files
@@ -75,10 +79,12 @@ panel and the **Files** button in the tab row.
 | ⌘K Enter | keep the preview open |
 | ⌘P, ⌃G, ⇧⌘O, ⌘T | Quick Open: file, line, symbol in file, symbol in project |
 | ⌘F / ⌥⌘F, ⌘G / ⇧⌘G | find / replace, next / previous |
-| ⇧⌘F | project search (with the selected text) |
+| ⇧⌘F | project search (with the selected text). Bot files use a separate local search field |
 | F12, ⌘F12, ⇧F12 | definition, implementations, all references; ⌘-click — definition |
 | F2 | rename symbol |
 | ⌘K ⌘I | description of the symbol under the cursor |
+| ⌘K ⌘Q | go to the last edit |
+| ⇧⌥F, ⌘., ⌃⇧R, ⇧F10 | format document, quick fix, refactor, context menu |
 | ⌃- / ⌃⇧- | back / forward through jumps |
 | ⇧⌘V, ⌥Z | Markdown preview, word wrap |
 | ⇧⌘E, ⇧⌘M | Files panel, Problems (outside the editor too) |
@@ -97,15 +103,24 @@ replace a key you already bound to something else without asking you.
   conflict: it is checked before the text arrives and again right before the rename, one `fs write` at a time. A
   new file (`-new`) gets the mode the umask leaves and never replaces one that appeared meanwhile. hc sends the
   text there.
-- Changes on another machine are polled: a shown file every 4 seconds, a file in a tab behind others every
-  30 seconds. A poll is one `fs stat`; the file is read again only when its stamp changed.
+- Changes on this computer's disk show within about a second (`shared/watch.js`, over Herdr's `watchFolder`): the
+  tree, its Git marks, and open files, images and files that did not exist yet included. A worktree's index and HEAD
+  are in its repository's `.git`, so that folder is followed too. Workspaces and files opened through symbolic links
+  are followed where they really are. A folder that cannot be followed is read again every 10 seconds. A home folder
+  as the workspace is polled every 5 seconds.
+- Changes on another machine are polled: the tree every 5 seconds, a shown file every 4 seconds, a file in a tab behind
+  others every 30 seconds. A poll of a file is one `fs stat`; the file is read again only when its stamp changed.
 - Conflict: the file changed outside the editor (for example, by an agent). A clean buffer just reloads. With
-  unsaved edits — a banner and a diff: keep yours, take the disk's. Overwriting writes over the version the diff
-  showed; a later change is a new conflict. A file that became binary, non-UTF-8, too large or a folder is not compared or
+  unsaved edits the editor keeps your text and shows a banner: Compare…, Reload from Disk (gives up your
+  text) or Keep Mine. Overwriting writes over the version the diff showed; a later change is a new conflict. A file that became binary, non-UTF-8, too large or a folder is not compared or
   overwritten: the banner says what it is now, and the editor keeps your text.
 - Hot exit: one second after an edit, unsaved text is copied to `~/.config/herdr-app/data/code/backups/` and comes
-  back the next time the file opens. If the file changed since then — a banner:
-  compare, restore, discard; the text stays on offer until you answer, also when the file changes again. If the file
+  back the next time the file opens. Bot file drafts are tied to the bot's UUID. If the editor cannot
+  read it from `bot.json` when opening the file, it skips draft backup and recovery and cannot save the file.
+  Saving also requires the same UUID to be readable again. If verification fails, the editor explains why
+  and keeps your edits on screen. Copy them before reopening the file.
+  If the file changed since the backup, a banner lets you compare, restore or discard the draft.
+  The text stays on offer until you answer, also when the file changes again. If the file
   is gone or cannot be edited now, the editor opens with your text.
 - Line endings (LF/CRLF), BOM and encoding are kept. A non-UTF-8 file opens read-only.
   `.editorconfig`: indentation, `trim_trailing_whitespace`, `insert_final_newline`; without it the indentation is

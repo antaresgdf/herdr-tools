@@ -1,0 +1,9 @@
+[
+  {
+    "id": "{{.Rule}}", "name": "Morning standup", "since": "{{.Since}}", "enabled": false,
+    "trigger": { "schedule": "weekdays@09:00" },
+    "precheck": "echo 'Set the ws project in Home Chat first.' >&2; exit 1",
+    "prompt": "Use the standup skill to summarize the current ws tasks, local progress and next steps.",
+    "runsIn": "new", "resultsTo": "herdr"
+  }
+]

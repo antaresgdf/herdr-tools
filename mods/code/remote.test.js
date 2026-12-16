@@ -591,7 +591,7 @@ test("a touched file or a new mode is no conflict: the text read is still there"
   assert.deepEqual(calls, ["fs write s1", "fs read", "fs write s2"]);
 });
 
-test("Use Disk Version takes the disk's text also when it is the text the editor started from", async () => {
+test("Reload from Disk takes the disk's text also when it is the text the editor started from", async () => {
   const files = { "/p/a.txt": { raw: "agent\n", stamp: "s2" } };
   const { doc } = await savingDoc(files, "/p/a.txt", "old\n", "s1", "mine\n");
   assert.equal(await doc.save(), false);
@@ -991,7 +991,7 @@ test("a rename goes to the editor that has the file open, in another space too, 
   herdr.spaces = [];
 });
 
-test("text typed while Use Disk Version reads the file stays", async () => {
+test("text typed while Reload from Disk reads the file stays", async () => {
   for (const raw of ["agent\n", "old\n"]) {
     const files = { "/p/a.txt": { raw, stamp: "s2" } };
     const { doc } = await savingDoc(files, "/p/a.txt", "old\n", "s1", "mine\n");
@@ -1258,7 +1258,7 @@ test("closing a tab says its text is unsaved only when it is, also while a save 
     const { doc } = await savingDoc(files, "/p/a.txt", "old\n", "s1", "mine\n");
     doc.state.release = () => {};
     const view = Object.create(FileView.prototype);
-    Object.assign(view, { doc, pane: null, lsp: null });
+    Object.assign(view, { doc, pane: null, lsp: null, disk: { stop() {} } });
     const runs = herdr.exec;
     let go;
     const gate = new Promise((resolve) => { go = resolve; });
@@ -1278,4 +1278,122 @@ test("closing a tab says its text is unsaved only when it is, also while a save 
     const kept = await readdir(join(herdr.appHome, "data/code/backups")).catch(() => []);
     assert.equal(kept.length, unsaved ? 1 : 0, when);
   }
+});
+
+test("Go to Line addresses a bot editor without a pane by its local path", async () => {
+  const { Picker } = await import("./picker.js");
+  const path = "/bot/MEMORY.md";
+  const picker = Object.assign(Object.create(Picker.prototype), {
+    items: [{ key: "line", line: 3, column: 4 }], p: { pane: null, path, machine: null },
+  });
+  picker.choose(0);
+  const req = herdr.shared["code.requests"].at(-1);
+  assert.deepEqual([req.path, req.machine, req.line, req.column], [path, null, 3, 4]);
+});
+
+test("a local Mac link with different casing still checks the bot ID before saving", async (t) => {
+  const { registerHooks } = await import("node:module");
+  const api = new URL("../../tools/fakes/herdr.mjs", import.meta.url);
+  const mac = `export * from "${api}";
+    export const window = () => ({ platform: "macos" });
+    export const readTextFile = async () => JSON.stringify({ id: "replacement" });`;
+  const hooks = registerHooks({ resolve(id, ctx, next) {
+    return id === "herdr" ? { shortCircuit: true, url: "data:text/javascript," + encodeURIComponent(mac) } : next(id, ctx);
+  } });
+  t.after(() => hooks.deregister());
+  const { FileView } = await import("./editor.js?mac");
+  const view = Object.assign(Object.create(FileView.prototype), { machine: null });
+  view.openDocument({ path: "/Users/me/.local/share/Herdr-Bots/bots/demo/MEMORY.md" });
+  view.doc.owner = "original";
+  await assert.rejects(view.doc.write("private draft"), /bot has changed/);
+});
+
+test("Find in Files never submits a bot file selection to a remote space", async () => {
+  const { FileView } = await import("./editor.js");
+  const view = Object.assign(Object.create(FileView.prototype), { bot: true, doc: { state: {} }, selectionText: () => "private text" });
+  for (const spaces of [[{ id: "remote", machine: "vps", active: true }], []]) {
+    herdr.spaces = spaces;
+    herdr.shared = {};
+    await view.command("searchFiles");
+    assert.equal(herdr.shared["code.panel"], undefined);
+  }
+});
+
+test("a local bot search waiting for its workspace cannot resume on another machine", async () => {
+  const { FileView } = await import("./editor.js"), { Panel } = await import("./panel.js");
+  const view = Object.assign(Object.create(FileView.prototype), { bot: true, doc: { state: {} }, selectionText: () => "private text" });
+  herdr.spaces = [{ id: "local", machine: null, active: true }];
+  herdr.shared = {};
+  const panel = new Panel({ focus_handle() {}, spawn() {} });
+  await view.command("searchFiles");
+  panel.applyRequest({});
+  assert.equal(panel.search.query.value(), "private text");
+  assert.doesNotMatch(JSON.stringify(herdr.shared), /private text/);
+  assert.ok(panel.search.waiting);
+  panel.explorer.ws = { machine: "vps", root: "/remote" };
+  panel.runSearch({ spawn: () => assert.fail("sent to remote") });
+  assert.equal(panel.search.waiting, false);
+  herdr.spaces = [];
+});
+
+test("typing into a bot search without a selection stays local", async () => {
+  const { FileView } = await import("./editor.js"), { Panel } = await import("./panel.js");
+  herdr.spaces = [{ id: "local", machine: null, active: true }];
+  for (const end of [0, 3]) {
+    const doc = { state: { selected_range: () => ({ start: 0, end }) }, text: () => "a\nb" };
+    const view = Object.assign(Object.create(FileView.prototype), { bot: true, doc });
+    const panel = new Panel({ focus_handle() {}, spawn() {} });
+    await view.command("searchFiles");
+    panel.applyRequest({});
+    assert.equal(panel.search.query, panel.botQuery);
+    panel.search.query.set_value("private");
+    panel.explorer.ws = { machine: "vps", root: "/remote" };
+    panel.runSearch({ spawn: () => assert.fail("sent to remote") });
+    assert.equal(panel.search.query.value(), "");
+  }
+  herdr.spaces = [];
+});
+
+test("edits to a bot selection stay local across timers, workspace changes and undo", async () => {
+  const { FileView } = await import("./editor.js"), { Panel } = await import("./panel.js");
+  const view = Object.assign(Object.create(FileView.prototype), { machine: null, selectionText: () => "private text" });
+  const local = { machine: null, root: "/repo" }, remote = { machine: "vps", root: "/repo" };
+  herdr.spaces = [{ id: "local", machine: null, active: true }];
+  for (const initial of [null, local]) {
+    const p = new Panel({ focus_handle() {}, spawn() {} });
+    p.explorer.ws = initial;
+    const sent = [];
+    let fire;
+    const cx = { notify() {}, spawn() { sent.push([p.explorer.ws.machine, p.search.query.value()]); },
+      timer: { after(_, f) { fire = f; } } };
+    view.bot = !initial;
+    if (view.bot) view.doc = {};
+    else view.openDocument({ path: "/Users/me/.local/share/herdr-bots/bots/demo/MEMORY.md" });
+    view.doc.state = {};
+    await view.command("searchFiles");
+    p.applyRequest(cx);
+    const field = p.search.query;
+    field.set_value("privte text!");
+    p.runSearch(cx);
+    field.set_value("");
+    p.runSearch(cx);
+    field.set_value("text!");
+    p.scheduleSearch(cx);
+    p.explorer.ws = remote;
+    fire(cx);
+    assert.deepEqual(sent, initial ? [[null, "private text"], [null, "privte text!"]] : []);
+    assert.notEqual(p.search.query, field);
+    assert.equal(p.search.query.value(), "");
+    p.search.query.set_value("public");
+    p.runSearch(cx);
+    assert.deepEqual(sent.at(-1), ["vps", "public"]);
+  }
+  herdr.spaces = [];
+});
+
+test("Quick Open fits the results in Herdr's dialog", async () => {
+  const { FileView } = await import("./editor.js");
+  const view = Object.assign(Object.create(FileView.prototype), { root: "/shop", doc: {} });
+  view.openPicker("");
+  assert.equal(herdr.overlays.pop().height, undefined);
 });

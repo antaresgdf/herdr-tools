@@ -49,8 +49,8 @@ It is a copy of the shipped `sheet-side` (`mod.clone`, Herdr 0.1.21) with projec
 
 Installed with the whole environment: see [README](../README.md#install).
 
-The `layouts/herdr-ws.json` layout refers to this mod, to `ws-git`, to `herdr-agents` and to the clones
-`sheet-tabs-ws`, `new-menu-ws`: the layout does not use the shipped `sheet-tabs` and `new-menu`.
+The `layouts/herdr-ws.json` layout uses this mod, `code`, `ws-git`, `herdr-agents`, [`herdr-bots`](bots.md)
+and the `sheet-tabs-ws` fork, which opens the `new-menu-ws` fork from **+**.
 Installing overwrites `~/.config/herdr-app/layouts/herdr-ws.json`: edit `layouts/herdr-ws.json` in the repository.
 
 ## Herdr updates

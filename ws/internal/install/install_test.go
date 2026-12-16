@@ -7,11 +7,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -80,11 +83,101 @@ func TestInstallPutsTheReleaseInPlaceAndRecordsIt(t *testing.T) {
 		t.Fatalf("ws link: %q", got)
 	}
 	st, err := ReadState(p)
-	if err != nil || st.Version != "1.0.0" || st.Source != "/dist" || len(st.Links) != 2 || st.Profile != "" {
+	if err != nil || st.Version != "1.0.0" || st.Source != "/dist" || len(st.Links) != 3 || st.Profile != "" {
 		t.Fatalf("state: %+v %v", st, err)
 	}
 	if _, err := os.Stat(filepath.Join(p.Home, ".zprofile")); !os.IsNotExist(err) {
 		t.Fatal("a login PATH that has the bin folder needs no profile line")
+	}
+}
+
+func TestBotsLinkAndData(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	p, err := DefaultPaths()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := filepath.Join(home, ".local/share/herdr-bots")
+	memory := filepath.Join(data, "bots/demo/MEMORY.md")
+	write(t, memory, "keep me", 0o600)
+	link := filepath.Join(home, ".local/bin/herdr-bots")
+	for _, foreign := range []bool{false, true} {
+		o := opts(p, release(t, "1.0.0", false))
+		if err := Install(t.Context(), o); err != nil {
+			t.Fatal(err)
+		}
+		if target, err := os.Readlink(link); err != nil || target != filepath.Join(p.Current(), "bin/herdr-bots") ||
+			!strings.Contains(read(t, link), "herdr-bots 1.0.0") {
+			t.Fatal(target, err)
+		}
+		if foreign {
+			if err := os.Remove(link); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink("/opt/mine/herdr-bots", link); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var out bytes.Buffer
+		if err := Uninstall(t.Context(), p, &out, o.StopDaemon); err != nil {
+			t.Fatal(err)
+		}
+		if read(t, memory) != "keep me" || !strings.Contains(out.String(), data) || !strings.Contains(out.String(), "chats") {
+			t.Fatal(out.String())
+		}
+		target, err := os.Readlink(link)
+		if foreign && target != "/opt/mine/herdr-bots" || !foreign && !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(target, err)
+		}
+	}
+}
+
+func TestInstallHoldsBotsLock(t *testing.T) {
+	p := testPaths(t)
+	path := filepath.Join(BotsDir(p.Home), "state/daemon.lock")
+	write(t, path, "123\n", 0600)
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	t.Setenv("PATH", t.TempDir())
+	o := opts(p, release(t, "1.0.0", false))
+	o.Login = func(ctx context.Context) (Login, error) {
+		if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != syscall.EWOULDBLOCK {
+			t.Fatal("daemon.lock not held during install", err)
+		}
+		var pid int
+		if _, err := fmt.Fscan(f, &pid); err != nil || pid != os.Getpid() {
+			t.Fatal("wrong lock holder", pid, err)
+		}
+		return login(p.BinDir)(ctx)
+	}
+	if err := Install(t.Context(), o); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+	if err := Install(t.Context(), opts(p, release(t, "1.0.1", false))); !errors.Is(err, exec.ErrNotFound) {
+		t.Fatal("install without hc while daemon.lock is held", err)
+	}
+}
+
+func TestInstallRefusesAReleaseWithoutBots(t *testing.T) {
+	p := testPaths(t)
+	from := release(t, "1.0.0", false)
+	if err := os.Remove(filepath.Join(from, "bin/herdr-bots")); err != nil {
+		t.Fatal(err)
+	}
+	if err := Install(t.Context(), opts(p, from)); err == nil || !strings.Contains(err.Error(), "herdr-bots") {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(p.Current()); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("installed an incomplete release")
 	}
 }
 

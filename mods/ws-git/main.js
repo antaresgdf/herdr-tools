@@ -18,7 +18,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState } from "gpui-base";
 import {
-  run, props, closeOverlay, openOverlay, theme, focused, spaces, checking, window,
+  run, props, closeOverlay, openOverlay, theme, spaces, checking, window,
   layout, shared, setShared, nextCommand, settings, notify,
 } from "herdr";
 import { Nav } from "./history.js";
@@ -32,25 +32,18 @@ import { UnlockKey, UNLOCKED } from "./unlock.js";
 import { DiffTab } from "./difftab.js";
 import { button, iconButton, checkbox, spinner, note, EDGE, LIST, ROW, BOX } from "./ui.js";
 import { BLOCKS, KEYS } from "./contracts.js";
+import { findNode } from "./area.js";
+import { onMain, spaceFocus } from "./navigation.js";
+import { DiskWatch, places, gitMatters, within } from "./watch.js";
 
 const PANEL = BLOCKS.reposPanel; // the panel's block id in the BLOCKS.panelBody stack
 const NET_TIMEOUT = 300_000; // fetch, pull and push
 const REFRESH_MS = 10_000;
 const ICON = "mods/workspace-chrome/layers.svg";
 const BUTTON_BLOCK = BLOCKS.reposButton; // the button's block id in the layout
-const BUTTON_EDGE = 12; // the tab row's right padding, kept after our button
+const BUTTON_GAP = 4;
 // Shared request from the button to the panel: {repo, at}; a new `at` opens the history.
 const OPEN_HISTORY = "ws-git.history";
-
-function findNode(node, id) {
-  if (!node || typeof node !== "object") return null;
-  if (node.id === id) return node;
-  for (const child of node.children ?? []) {
-    const found = findNode(child, id);
-    if (found) return found;
-  }
-  return null;
-}
 
 // panelShown reports whether the layout shows the Repos panel now.
 function panelShown() {
@@ -71,13 +64,12 @@ function togglePanel() {
 
 // contextDir is where the focused terminal is, else its space's folder.
 function contextDir() {
-  const f = focused();
+  const f = spaceFocus();
   return f?.cwd || spaces().find((s) => s.id === f?.space)?.folder || null;
 }
 
 function focusedMachine() {
-  const f = focused();
-  return spaces().find((s) => s.id === f?.space)?.machine ?? null;
+  return spaceFocus()?.machine ?? null;
 }
 
 // openRepos opens the Repositories dialog of the project dir is in; outside
@@ -117,7 +109,10 @@ export default class WsTasks extends View {
 
   // Herdr closes the view: a diff tab leaves the list of open diff tabs.
   close() {
+    this.disk?.stop();
     if (this.screen instanceof DiffTab) this.screen.closeView();
+    if (this.screen instanceof Composition || this.screen instanceof NewSpace) this.screen.agents?.close();
+    if (this.screen instanceof NewTask) this.screen.catalog.close();
   }
 
   // --- button ---
@@ -151,9 +146,7 @@ export default class WsTasks extends View {
   renderButton() {
     const t = /** @type {Record<string, import("gpui-kit").Color>} */ (theme());
     const on = panelShown();
-    // The button sits right after the tab row's panel buttons, which end with
-    // the row's 12px right padding, and keeps the same 12px to the window's
-    // edge: its block is sized to fit it. 35px is the tab row's button strip.
+    // The tab row's button strip is 35px high.
     return h_flex().id("ws-button-row").size_full().items_end().justify_start()
       .child(h_flex().h(35).items_center()
         .child(h_flex().id("panel-ws-git").h(28).px(9).gap(6).flex_none().items_center().rounded(7)
@@ -166,10 +159,9 @@ export default class WsTasks extends View {
           .child(svg(ICON).size(14)).child("Repos")));
   }
 
-  // fitBlock sizes the button's layout block to the button and the 12px
-  // the tab row keeps at the window's edge.
+  // Leave the same gap before Bots as Files leaves before Repos.
   fitBlock(width) {
-    const px = Math.ceil(width / /** @type {number} */ (settings().zoom)) + BUTTON_EDGE;
+    const px = Math.ceil(width / /** @type {number} */ (settings().zoom)) + BUTTON_GAP;
     if (px === this.blockPx || checking()) return;
     this.blockPx = px;
     run("layout.resize", { id: BUTTON_BLOCK, px });
@@ -202,10 +194,60 @@ export default class WsTasks extends View {
     };
     for (const input of Object.values(inputs)) input.on("change", (_e, cx) => cx.notify());
     this.drafts = new Drafts(inputs);
+    this.disk = new DiskWatch((paths, cx) => this.diskChanged(paths, cx));
+    this.repos = null; // the repositories' folders the places are of
+    /** @type {import("./watch.js").Place[]} */
+    this.places = []; // where they keep their index, HEAD and branches (watch.js)
+    this.stale = false; // the disk changed while nobody looked
     if (checking()) return;
+    // What no watch tells: another machine's disk, and what was missed while the panel was hidden.
     cx.timer.every(REFRESH_MS, (cx) => {
-      if (window()?.visible && panelShown() && !this.busy && !this.nav && !this.loading) this.refresh(cx);
+      if (!this.looking() || this.busy || this.loading) return;
+      if (!this.nav) this.refresh(cx);
+      else if (this.machine || this.stale) this.showDisk(cx);
     });
+  }
+
+  // looking says whether someone can see the panel.
+  looking() {
+    return Boolean(window()?.visible && panelShown());
+  }
+
+  // follow keeps the shown project's folder followed, and the .git folders its
+  // worktrees have outside it, where commits, branches and fetches show.
+  follow(cx) {
+    const r = this.machine ? null : this.report;
+    if (!r) {
+      this.repos = null;
+      this.places = [];
+      this.disk.stop();
+      return;
+    }
+    const outside = this.places.filter((p) => p.common && !within(r.dir, p.common)).map((p) => /** @type {string} */ (p.common));
+    this.disk.follow([...new Set([r.dir, ...outside])]);
+    this.disk.start(cx);
+    const paths = r.repos.map((s) => s.path), repos = paths.join("\0");
+    if (repos === this.repos) return;
+    this.repos = repos;
+    if (!paths.length) { this.places = []; return; }
+    cx.spawn(async (cx) => {
+      const found = await places(paths).catch(() => []);
+      if (repos !== this.repos) return;
+      this.places = found;
+      cx.notify();
+    });
+  }
+
+  diskChanged(paths, cx) {
+    if (!paths.some((path) => gitMatters(path, this.places))) return;
+    if (this.looking() && !this.busy) return this.showDisk(cx);
+    this.stale = true; // read when the panel shows, or the command that runs ends
+  }
+
+  // showDisk reads quietly what the panel shows.
+  async showDisk(cx) {
+    this.stale = false;
+    await (this.nav ? this.nav.diskChanged(cx) : this.read(cx));
   }
 
   // openNav shows a first screen (Nav.log or Nav.repo) over the repositories.
@@ -221,36 +263,37 @@ export default class WsTasks extends View {
   }
 
   refresh(cx) {
-    const dir = this.dir, on = this.machine;
-    if (!dir) {
-      this.loading = false;
-      return;
-    }
-    const here = () => dir === this.dir && on === this.machine; // the focus did not move on meanwhile
-    this.loading = true;
-    cx.spawn(async (cx) => {
-      try {
-        const r = await ws(dir, ["status", "--json"], { on });
+    this.loading = Boolean(this.dir);
+    if (this.dir) cx.spawn(async (cx) => this.read(cx));
+  }
+
+  // read reads the status of the panel's folder; only the newest read lands.
+  async read(cx) {
+    const dir = this.dir, on = this.machine, seq = (this.seq = (this.seq ?? 0) + 1);
+    if (!dir) return;
+    this.stale = false;
+    const here = () => seq === this.seq && dir === this.dir && on === this.machine; // the focus did not move on meanwhile
+    try {
+      const r = await ws(dir, ["status", "--json"], { on });
+      if (!here()) return;
+      const out = json(r);
+      const report = out !== null && Array.isArray(out.repos) ? out : null;
+      this.report = report;
+      this.outside = report === null && /not inside a ws project/.test(r.stderr);
+      if (report || this.outside) this.error = null;
+      else this.error = out === null ? failureOn(r, on) : "ws printed an unknown status format: install the herdr-tools release these mods came with";
+      // Scan a folder outside a project once: what it could become does not change every refresh.
+      if (this.outside && (this.candidate?.dir !== dir || this.candidate?.machine !== on)) {
+        const scan = await ws(dir, ["init", "-dry-run", "-json"], { on });
         if (!here()) return;
-        const out = json(r);
-        const report = out !== null && Array.isArray(out.repos) ? out : null;
-        this.report = report;
-        this.outside = report === null && /not inside a ws project/.test(r.stderr);
-        if (report || this.outside) this.error = null;
-        else this.error = out === null ? failureOn(r, on) : "ws printed an unknown status format: install the herdr-tools release these mods came with";
-        // Scan a folder outside a project once: what it could become does not change every refresh.
-        if (this.outside && (this.candidate?.dir !== dir || this.candidate?.machine !== on)) {
-          const scan = await ws(dir, ["init", "-dry-run", "-json"], { on });
-          if (!here()) return;
-          this.candidate = { dir, machine: on, report: scan.code === 0 ? json(scan) : null };
-        }
-      } catch (e) {
-        if (!here()) return;
-        this.error = e.message;
+        this.candidate = { dir, machine: on, report: scan.code === 0 ? json(scan) : null };
       }
-      this.loading = false;
-      cx.notify();
-    });
+    } catch (e) {
+      if (!here()) return;
+      this.error = e.message;
+    }
+    this.loading = false;
+    cx.notify();
   }
 
   // renderOutside says what the folder outside a project could become and offers it.
@@ -302,7 +345,7 @@ export default class WsTasks extends View {
   renderPanel(cx) {
     // A tab without a terminal (a diff, a file) has no folder: the panel
     // keeps what it shows while one of its space has the keyboard.
-    const f = focused();
+    const f = spaceFocus();
     const keep = Boolean(f?.pane && !f.terminal && f.space === this.space && this.dir);
     this.space = f?.space ?? null;
     const dir = keep ? this.dir : contextDir();
@@ -317,6 +360,10 @@ export default class WsTasks extends View {
       this.output = [];
       this.nav = null;
       this.refresh(cx);
+    }
+    if (!checking()) {
+      this.follow(cx);
+      if (this.stale && !this.busy && this.looking()) cx.spawn(async (cx) => this.showDisk(cx));
     }
     const request = /** @type {any} */ (shared(OPEN_HISTORY));
     if (request && request.at !== this.historyAt && this.report) {
@@ -379,7 +426,7 @@ export default class WsTasks extends View {
                 .child(s.error || (s.detached ? "(detached)" : s.branch))))
             .child(div().flex_none().text_color(t.dim).child("›")))
           .child(iconButton(t, `ws-term-${s.repo}`, "mods/workspace-chrome/terminal.svg", `Terminal in ${s.repo}`,
-            () => run("terminal.open", { folder: s.path, place: "down" })));
+            () => onMain(["terminal.open", { folder: s.path, place: "down" }])));
       }))))
       .when(this.outside, (el) => el.child(this.renderOutside(t)))
       .when(busy, (el) => el.child(h_flex().px(EDGE).pt(6).gap(6).items_center().role("status").child(spinner(t)).child(note(t, this.busy, t.working))))

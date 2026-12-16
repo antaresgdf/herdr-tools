@@ -6,6 +6,63 @@ version without a section here, and the GitHub release takes its notes from that
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-16
+
+### Added
+
+- [Bots](docs/bots.md) panel, separate bot tabs and the `herdr-bots` CLI. Local Claude Code and Codex
+  bots have a Home Chat, memory and skills. They run with your permissions, without a sandbox or
+  per-action approvals.
+- Home Chat has its own window. One line covers what the agent did in a turn, answers and errors stay in view.
+  Attach files, edit or remove messages that wait, answer questions one at a time and stop a turn with Esc.
+- Switch the agent, model or effort under the message field. A new agent continues the same conversation with
+  an excerpt from the journal. **Continue from history** does the same when an agent loses its session.
+- Create and edit automations in the window: schedule, agent, destination and precheck, with templates and the next
+  runs shown as you type. Each automation has a page with its settings and recent runs.
+- Automations on a schedule, Herdr events and pull request checks. Inbox collects results, files and errors.
+- Items carry open work across chats. Needs you collects questions and terminals waiting for input.
+- Nightly memory review, a morning summary in Inbox and file history with Diff and Undo.
+- Workers for coding assignments on items, with controls to open or stop their terminals.
+- Pi for new tasks, commit messages, workers and memory review. Confirm folder trust in Pi. No usage checks or automatic resume.
+- Worker reports and file copies reach the item's chat for review. The bot gets one reminder if a worker
+  finishes a turn or exits without reporting.
+- Agent watch, PR review and Standup templates with trial runs, plus an editor for Claude Code’s `.mcp.json`.
+- Automatic runs wait for a known plan reset at 90% usage or more.
+- Bots can resume interrupted automations and owner requests in the same session after a plan limit resets.
+- Optional private Telegram chat for requests, item questions, replies, files and nightly summaries, with delivery retries.
+
+### Changed
+
+- Changes on this computer's disk show within about a second. The Repos panel, a repository's screen, History and the
+  diff tab follow the disk instead of waiting for a refresh. The editor also reloads images, and opens a file once
+  it exists.
+- The banner over a file that changed on disk while you have unsaved changes says **Reload from Disk** instead of
+  Use Disk Version.
+- Bot instructions now cover Herdr features and require consent before editing `SOUL.md`, finishing setup or enabling a template rule.
+- New bot explains each field, checks sign-in and picks an installed agent enabled in Agents settings.
+  If the bot was created but Home Chat failed to open, **Open chat** retries only that step.
+- `ws agent ls -json` lists roles and explains unavailable ones. Bots and ws offer agents by role.
+- Bots and ws ask Codex, Claude Code or Pi for models and their effort levels with `ws agent models`.
+  Both lists scroll. **Agent default** shows the current model and effort when known. Choosing an effort
+  alone leaves the model up to the agent. `ws agent ls` lists keys, names and programs.
+- New bot suggests `high` for the memory reviewer only when an explicitly selected model supports it.
+  Without a commit profile or explicit override, `ws message` leaves effort to the agent instead of requesting `low`.
+- The CLIs offer API 13. The installer links `herdr-bots` and `herdr-tools doctor` checks it.
+  Uninstall stops the Bots daemon and keeps bot data and terminals.
+- On upgrade, merge the new `layout:herdr-ws` bindings from [keys.json](keys.json) yourself.
+  Without them, ⌘W in the bot area closes the hidden space tab.
+
+### Fixed
+
+- **✦ Generate** failed in a new project without a commit agent. New space now asks for the project's agents and
+  models, and the button stays off until an agent can write, with a tooltip that says what to choose.
+- A commit, stage or switch made in a worktree from a terminal did not update the Git marks in Files.
+- Files and the editor missed changes when the workspace or the file was opened through a symbolic link, and
+  stopped following a folder after one failure.
+- Codex bot commands and worker reports work with `shell_environment_policy.inherit = "core"`.
+  Bots explains conflicting filters before a turn or worker starts. Let active workers submit
+  their reports before updating. The new CLI requires the assignment ID supplied at launch.
+
 ## [0.9.1] - 2026-12-12
 
 ### Fixed
@@ -192,7 +249,8 @@ The first public release: herdr-tools as a Herdr gallery entry.
 - The code editor: files as Herdr tabs, search, Quick Open, language servers on demand.
 - Agents settings, plan limits of Claude Code and Codex, the agent activity dashboard.
 
-[Unreleased]: https://github.com/antaresgdf/herdr-tools/compare/v0.9.1...HEAD
+[Unreleased]: https://github.com/antaresgdf/herdr-tools/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/antaresgdf/herdr-tools/compare/v0.9.1...v0.10.0
 [0.9.1]: https://github.com/antaresgdf/herdr-tools/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/antaresgdf/herdr-tools/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/antaresgdf/herdr-tools/compare/v0.8.0...v0.8.1

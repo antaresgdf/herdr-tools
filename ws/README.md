@@ -60,8 +60,8 @@ go with it. `copy` holds paths inside the repository, nested ones too (`apps/web
 
 - `agents`: the project's agents — `task` (starts in the space of a new task) and `commit` (writes commit
   messages). A profile: `agent` (a key as in Herdr: `claude`, `codex`…), `model`, `effort`; empty means the
-  agent's own default. Only agents from `ws agent ls` (Claude Code, Codex) understand model and effort; others
-  start as they are.
+  agent's own default. Set model and effort only for agents with `modelFlags` in `ws agent ls -json`.
+  New tasks can also start a Herdr command outside the registry as is.
 
 ```json
 "agents": {
@@ -148,21 +148,54 @@ without `-tasks` it refuses with `needs_choice: true`.
 
 | Command | What it does |
 |---|---|
-| `ws agent ls [-json]` | Agents whose model and effort flags `ws` knows, with model and level suggestions |
+| `ws agent ls [-json]` | Key, name and program of each registered agent. JSON adds its hc app, roles and capabilities |
+| `ws agent models -agent KEY [-json]` | Ask Claude Code (`claude`), Codex (`codex`) or Pi (`pi`) for models and the effort levels of each |
 | `ws agent argv -agent K [-model M] [-effort E] -- RUN...` | `RUN` (Herdr's launch command for the agent) with model and effort flags, JSON |
 | `ws message -r REPO [-hint TEXT] [-json]` | A commit message for the staged changes from the project's agent. Commits nothing |
 
-`ws message` picks the agent like this: `-agent` (and `-model`, `-effort`), otherwise `agents.commit`, otherwise
-`agents.task` with effort `low`, otherwise `-default-agent` (the mod passes the default agent from Agents
-settings). The agent sees the rules (imperative subject, a blank line, a body with what and why), the branch, the
+`ws agent ls -json` lists each agent's `roles` and gives a reason in `unavailable` for each missing role.
+`bot` covers Home Chat and automations, `worker` covers delegated tasks, and `writer` and `reviewer` are
+the two memory passes. `task` and `commit` control new project tasks and commit messages.
+`hasLimits` and `autoContinue` indicate support for plan checks and automatic continuation separately.
+
+`ws agent models` runs the selected agent in the current folder (or `ws -C DIR`) without starting a model
+turn. It asks Codex's app-server for `model/list`, Claude Code for `initialize` in safe mode or Pi for
+`get_available_models` over RPC. The 15-second limit includes shutdown. With `-json`, `models` is in the agent's
+order. Pass a model's `id` as `-model` and one of its `efforts[].id` values as `-effort`.
+Omit both flags for the agent's defaults. Claude Code's
+`default` entry is omitted. A failed catalog query returns an empty list, an `error` message and a `code`
+(`not_installed`, `signed_out`, `agent_error`, `format` or `timeout`) with exit status 0.
+
+The optional `agentDefault` object reports the launch model (`model`) and the configured `effort` when known.
+The same process reads Codex's `config/read` for the folder, Claude's `get_settings` or Pi's initial `get_state`.
+Match `model` to a listed `id` or Claude's `resolved` name. Claude may supply `agentDefault.efforts` for a
+matching `default` entry. A failed settings request leaves the catalog available. You can pass `-effort`
+alone to keep following the agent's model.
+
+Pi uses `provider/id` for `--model` and passes effort as `--thinking`. In a temporary session, ws selects
+each model before asking for its thinking levels. If the only level is `off`, the model has no effort
+setting. An empty list can mean you need to sign in with `/login` in Pi. The query, commit messages and
+memory passes disable extension discovery and MCP, so providers supplied only by user extensions are
+unavailable there. The catalog accepts `~` after the first character and skips IDs a profile cannot store.
+
+With an explicit model, ws loads a guard via `--extension` on the machine running Pi. At startup it
+checks the exact `provider/id`, including manually entered IDs. If Pi selects a different model or
+provider, it exits before sending a request. You can still switch models in a running session.
+
+`ws message` uses `-agent` (with `-model` and `-effort`), then `agents.commit`, then just the agent and
+model from `agents.task`, leaving effort to the agent. Last comes `-default-agent` from Agents settings.
+If the selected agent lacks `commit`, choose a separate Commit agent in the project's Agents settings.
+The agent sees the rules (imperative subject, a blank line, a body with what and why), the branch, the
 author's hint, the last 20 commit subjects (the format carries over: `feat:`, a ticket number, the language),
 `.gitmessage`, `commitlint` and `commit.template`, the list of staged files and the staged diff up to 60 KB. The
 agent runs in the user's login shell (as Herdr does), without tools and without saving the session: Claude Code —
 `claude -p --tools "" --no-session-persistence --output-format json --system-prompt …`, Codex —
-`codex exec --ephemeral --sandbox read-only -o FILE`. Timeout — `-timeout` (2 minutes). The diff goes to the
+`codex exec --ephemeral --sandbox read-only -o FILE`, Pi —
+`pi --mode json --no-session --no-extensions --no-mcp --no-context-files --no-tools --no-skills --system-prompt …`.
+Timeout — `-timeout` (2 minutes). The diff goes to the
 selected agent's provider.
 
-`herdr-tools doctor` checks that the `--help` of the installed agents names the flags `ws` passes.
+`herdr-tools doctor` checks the installed agents' help for the flags used by `ws` and `herdr-bots`.
 
 ## Check and fix
 
@@ -247,12 +280,43 @@ The module's second command, for the [`herdr-agents`](../docs/agents.md) mod. Pr
 | `herdr-agents skills install -skill NAME -target ID [-force]` | Its own copy in folder `ID` (`agents` — `~/.agents/skills`, otherwise the agent's folder); other folders do not change. An old Herdr copy goes to the Trash; someone else's (and any link) is replaced only with `-force` |
 | `herdr-agents skills remove -skill NAME -target ID` | The Herdr copy in folder `ID` goes to the Trash; someone else's is not touched |
 
+## herdr-bots
+
+The local CLI for the [Bots panel](../docs/bots.md) is linked at `~/.local/bin/herdr-bots`.
+`herdr-bots -h` lists the commands. `herdr-bots doctor -bot scout` checks the daemon, `hc`, hooks,
+template requirements, recent precheck failures and the flags of agents used by the bot, its reviewer
+and its rules. Omit `-bot scout` outside a bot terminal to check all bots. Read the `FAIL` lines even
+when the command exits successfully.
+
+`herdr-bots doctor -agent KEY -json` checks sign-in for a registered agent. It exits 0 and returns
+`agent` and `status`. The status is `not_installed`, `signed_in`, `signed_out` (with the `login` command)
+or `error` (with the reason in `error`). Agents without a sign-in check return `unavailable`.
+Pi returns `unavailable` with `/login` in `login`. It supports Home Chat, automations, workers and both
+memory passes. The bot's agent writes the first draft. Pi has no usage checks or automatic resume.
+For Home Chat and automations, Bots loads `.herdr-bots-pi.js` with `--extension`. Confirm folder trust
+in Pi before the first run. See [Home Chat](../docs/bots.md#home-chat-and-tabs) about unsent drafts.
+
+At creation the reviewer inherits the bot's agent and model if that agent can review. Omit effort to let the agent choose.
+Pass `-review-model "" -review-effort ""` to use both agent defaults. In `set` (including reviewer flags),
+`automations add`, `automations edit` and `work start`, changing agents clears the model and effort.
+Changing models clears effort. Values supplied in the same command take precedence.
+
+`new` defaults to nightly tidy-up when the bot can write and has a reviewer. Explicit `-tidy=true` requires
+both roles. Switching to a bot agent without `writer` turns off the schedule in the same update.
+`set` reports the change in its output (`notice` in JSON) and keeps the review profile.
+
+For [Telegram](../docs/bots.md#telegram), run `herdr-bots connect telegram -bot scout` and enter the token
+at the prompt. After `/start`, verify your ID in **Channels** and confirm it with
+`herdr-bots connect telegram -bot scout -owner USER_ID`. Use `herdr-bots set -bot scout -telegram-tidy=true`
+for nightly summaries, `herdr-bots retry -bot scout RUN` for a failed delivery (original run ID) and
+`herdr-bots disconnect telegram -bot scout` to disconnect.
+
 ## Development
 
 ```sh
 make lint   # gofmt, go vet
 make test   # go test -race
-make build  # ws, herdr-agents and herdr-tools into bin/ for this computer
+make build  # ws, herdr-agents, herdr-bots and herdr-tools into bin/ for this computer
 ```
 
 `make dist` at the repository root builds the releases (`tools/dist.mjs`): `CGO_ENABLED=0`, the version from
@@ -268,7 +332,7 @@ The release installer and the launcher of the `code` mod's language servers. Exi
 | `herdr-tools install -from DIR [-source DIST\|URL]` | Installs a release from a folder (the mods' install script, `shared/bootstrap.js`, does this): links in `~/.local/bin`, `git` on a Mac without its own, `~/.local/bin` in the login shell's `PATH` when it is not there. Someone else's file with the same name in `~/.local/bin` — refusal without changes |
 | `herdr-tools install -on MACHINE` | The release in use onto a machine from `hc machine ls`: the archive for its platform from the release's source, checked against its `SHA256SUMS` here and there, sent in parts through `hc exec` into a folder of its own, then `install -keep-newer` there. A machine that has that build (`versions/V/.archive-sha256`) gets nothing; one install to a machine at a time from here |
 | `herdr-tools install -from DIR -keep-newer` | As `-from`, but a newer release in use stays: this one goes beside it, marked used (`versions/V/.used`) |
-| `herdr-tools doctor [-json] [-on MACHINE]` | Checks the install, here or on the machine (with the release in use here, the one the mods run there); code 1 on a problem |
+| `herdr-tools doctor [-json] [-on MACHINE]` | Checks the install, including the version and API of `ws`, `herdr-agents` and `herdr-bots`, here or on the machine with the release the mods use there. Exits 1 on a problem |
 | `herdr-tools uninstall [-version V] [-on MACHINE]` | Removes its links, its lines in the login shell profile and the data folder; remove the mods and layout in Herdr. `-version`: only that release, one not in use. `-on`: on the machine, with the release in use there (`-version` needs one that knows it: this release or a newer one) |
 | `herdr-tools lsp ensure\|stop\|status` | The language-server daemon on Node from the packages |
 | `herdr-tools lsp install [-source S] NAME...` | LSP packages from the release's source (or S, a folder or https URL) with a SHA-256 check; Node comes with the first one. `-missing`: the archives it would bring (JSON) |

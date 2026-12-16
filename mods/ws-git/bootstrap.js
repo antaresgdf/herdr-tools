@@ -51,7 +51,7 @@ work=
 trap 'rm -rf "$work"; rmdir "$lock"' EXIT
 trap 'exit 1' INT TERM
 work=$(mktemp -d "$data/staging/install-XXXXXX")
-whole() { for c in ws herdr-agents herdr-tools rg; do [ -x "$data/current/bin/$c" ] || return 1; done; }
+whole() { for c in ws herdr-agents herdr-bots herdr-tools rg; do [ -x "$data/current/bin/$c" ] || return 1; done; }
 if [ -n "$version" ] && whole && grep -q "\"version\": \"$version\"" "$data/current/release.json" 2>/dev/null; then
   say "herdr-tools $version is installed"
   exit 0

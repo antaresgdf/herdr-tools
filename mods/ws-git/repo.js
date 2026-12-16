@@ -4,11 +4,12 @@
 // changed. Anything that loses work asks first, naming what it loses.
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { knownAgents, shared } from "herdr";
+import { shared } from "herdr";
 import { button, iconButton, checkbox, field, textarea, spinner, note, age, fullDate, plural, statusColor, split, LIST, ROW, BOX } from "./ui.js";
 // catalog.js comes from herdr-agents on install: the default agent writes messages when the project chooses none.
 import { DEFAULT } from "./catalog.js";
-import { commitAgent, explain } from "./ws.js";
+import { commitAgent } from "./ws.js";
+import { commitProblem } from "./profiles.js";
 import { openDiff } from "./difftab.js";
 
 const NET_TIMEOUT = 300_000; // push and delete on origin, set origin (ls-remote and fetch)
@@ -134,20 +135,20 @@ function commitBox(nav, s, t, { staged, why, commit }) {
   const g = p.generate ?? (p.generate = { busy: false, run: 0, error: null, previous: null });
   const draft = nav.draft(s.repo);
   const { subject, blank } = shape(draft.value("commit"));
+  const preferred = /** @type {string | null} */ (shared(DEFAULT));
+  const who = nav.agents;
+  const noAgent = who?.info ? commitProblem(who.info, preferred)
+    : who?.error ? `Couldn’t check the commit agent: ${who.error}. Press ↻ to try again.`
+    : "Checking who writes commit messages…";
   const generate = (cx) => {
     const run = ++g.run;
     g.busy = true;
     g.error = null;
     cx.notify();
     const hint = draft.value("commit").trim();
-    const preferred = /** @type {string | null} */ (shared(DEFAULT));
+    const fallback = commitAgent(who.info.known, preferred);
     cx.spawn(async (cx) => {
       try {
-        // The agent runs where the repository is: the default agent counts only when it is installed there.
-        const known = nav.machine && preferred
-          ? await knownAgents({ on: nav.machine }).catch((e) => { throw new Error(explain(`Could not check its agents: ${e?.message ?? e}`, nav.machine)); })
-          : null;
-        const fallback = commitAgent(known, preferred);
         const res = await nav.ws(["message", "-json", "-r", s.repo, ...(hint ? ["-hint", hint] : []),
           ...(fallback ? ["-default-agent", fallback] : [])], GENERATE_TIMEOUT);
         if (run !== g.run) return; // cancelled, or asked again
@@ -161,7 +162,7 @@ function commitBox(nav, s, t, { staged, why, commit }) {
       cx.notify();
     });
   };
-  const noStage = staged === 0 ? "Stage the files to describe first" : "";
+  const noGenerate = noAgent || (staged === 0 ? "Stage the files to describe first" : "");
   return v_flex().flex_none().p(BOX).gap(6).border_t(1).border_color(t.border)
     .child(textarea(t, "ws-commit-message-field", nav.inputs.commit, "Commit message"))
     .child(h_flex().gap(8).items_center().text_size(11)
@@ -173,8 +174,8 @@ function commitBox(nav, s, t, { staged, why, commit }) {
     .when(Boolean(g.error), (el) => el.child(div().role("alert").child(note(t, g.error, t.blocked))))
     .child(h_flex().gap(8).items_center()
       .when(!g.busy, (el) => el.child(button(t, "ws-commit-generate", "✦ Generate", (_e, cx) => generate(cx), {
-        disabled: Boolean(noStage) || Boolean(p.busy),
-        tooltip: noStage || "The project's commit agent writes a message of the staged changes; your text so far is its hint. The staged diff goes to the agent's provider.",
+        disabled: Boolean(noGenerate) || Boolean(p.busy),
+        tooltip: noGenerate || "The project's commit agent writes a message of the staged changes; your text so far is its hint. The staged diff goes to the agent's provider.",
       })))
       .when(g.busy, (el) => el
         .child(spinner(t))

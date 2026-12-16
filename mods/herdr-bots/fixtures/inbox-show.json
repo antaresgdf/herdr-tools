@@ -1,0 +1,10 @@
+{
+  "id": "r_76fbb0000c5f753ecdbe6fa924ca9e0d41dd6516f9ee05466ad58bc6cc02cdef",
+  "bot": "41620000-d23b-4a36-a629-d7fce83501b7",
+  "at": "2026-12-12T09:02:06+03:00",
+  "kind": "result",
+  "title": "Утренний обзор",
+  "body": "Вчера слили PR #1285. Без ревью и PR остались тесты импорта. Сегодня жду CI в PR #1290.",
+  "run": "r_76fbb0000c5f753ecdbe6fa924ca9e0d41dd6516f9ee05466ad58bc6cc02cdef",
+  "read": false
+}

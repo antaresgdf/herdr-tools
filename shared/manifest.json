@@ -8,10 +8,14 @@
       "machines.js",
       "contracts.js",
       "release.js",
-      "bootstrap.js"
+      "bootstrap.js",
+      "area.js",
+      "navigation.js",
+      "watch.js"
     ],
     "ws-git": [
       "ui.js",
+      "diff.js",
       "catalog.js",
       "dialogs.js",
       "tools.js",
@@ -19,7 +23,11 @@
       "machines.js",
       "contracts.js",
       "release.js",
-      "bootstrap.js"
+      "bootstrap.js",
+      "agents.js",
+      "area.js",
+      "navigation.js",
+      "watch.js"
     ],
     "herdr-agents": [
       "ui.js",
@@ -30,7 +38,9 @@
       "machines.js",
       "contracts.js",
       "release.js",
-      "bootstrap.js"
+      "bootstrap.js",
+      "area.js",
+      "navigation.js"
     ],
     "sheet-side-ws": [
       "clone/herdr.js",
@@ -43,14 +53,18 @@
       "contracts.js",
       "catalog.js",
       "release.js",
-      "bootstrap.js"
+      "bootstrap.js",
+      "area.js",
+      "navigation.js"
     ],
     "sheet-tabs-ws": [
       "clone/herdr.js",
       "clone/clonekit.js",
       "clone/clones.js",
       "catalog.js",
-      "contracts.js"
+      "contracts.js",
+      "area.js",
+      "navigation.js"
     ],
     "new-menu-ws": [
       "clone/herdr.js",
@@ -58,7 +72,23 @@
       "clone/clones.js",
       "catalog.js",
       "dialogs.js",
-      "contracts.js"
+      "contracts.js",
+      "area.js",
+      "navigation.js"
+    ],
+    "herdr-bots": [
+      "catalog.js",
+      "env.js",
+      "tools.js",
+      "release.js",
+      "bootstrap.js",
+      "machines.js",
+      "contracts.js",
+      "agents.js",
+      "ui.js",
+      "diff.js",
+      "area.js",
+      "navigation.js"
     ]
   }
 }

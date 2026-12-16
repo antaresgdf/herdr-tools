@@ -1,0 +1,27 @@
+{
+  "message": "Fixed 0 · Remaining 2 · Manual steps 2",
+  "warnings": [
+    "petrovich · Codex does not trust hook sessionStart",
+    "petrovich · project settings disabled"
+  ],
+  "findings": [
+    {
+      "code": "hook_untrusted",
+      "severity": "warning",
+      "bot": "41620000-d23b-4a36-a629-d7fce83501b7",
+      "slug": "petrovich",
+      "message": "Codex does not trust hook sessionStart",
+      "action": "Show in Finder → review your Codex hooks.",
+      "fixable": false
+    },
+    {
+      "code": "warning",
+      "severity": "warning",
+      "bot": "41620000-d23b-4a36-a629-d7fce83501b7",
+      "slug": "petrovich",
+      "message": "project settings disabled",
+      "action": "Check bot settings and select Run doctor.",
+      "fixable": false
+    }
+  ]
+}

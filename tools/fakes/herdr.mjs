@@ -18,13 +18,14 @@ export const writeTextFile = async (...args) => {
 };
 fake.appHome ??= "/nonexistent/herdr-app"; // a test that writes there sets a temporary folder
 export const appHome = () => fake.appHome;
-export const window = () => null;
+export const window = () => fake.window ?? null;
 export const settings = () => ({ zoom: 1 });
 export const theme = () => ({});
 export const knownAgents = async () => [];
 fake.props ??= {};
 export const props = () => fake.props;
 export const pickFolder = async () => null;
+export const pickFiles = async () => null;
 export const home = () => "/Users/me";
 export const spaces = () => fake.spaces ?? [];
 export const panes = () => fake.panes ?? [];
@@ -37,7 +38,7 @@ fake.closed ??= [];
 export const closeOverlay = (id) => { fake.closed.push(id); return null; };
 // The rest of what the mods' view modules import: inert here.
 export const agents = () => [];
-export const layout = () => null;
+export const layout = () => fake.layout ?? null;
 export const nextCommand = () => new Promise(() => {});
 export const readTextFile = async () => null;
 export const watchFolder = (dir) => fake.watchFolder?.(dir) ?? Object.assign(new Promise(() => {}), { cancel() {} });

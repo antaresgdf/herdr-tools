@@ -67,7 +67,7 @@ commands:
   tag NAME [COMMIT]
                   make an annotated tag (-m MSG); -d deletes, -push sends it to origin
 
-  agent ...       the agents ws knows the model and effort flags of
+  agent ...       list agents and roles, query models or build a task command
   trash PATH...   move paths to the system's Trash
   version         print the build and the API it offers the mods (-json)
 

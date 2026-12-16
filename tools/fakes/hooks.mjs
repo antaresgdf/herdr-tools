@@ -1,10 +1,11 @@
-// Loads mods in node tests: "herdr", "websocket", "net" (for mods), "gpui-base" and "gpui-kit" resolve to the fakes here.
+// Loads mods in node tests: "herdr", "websocket", "net" (for mods), "fs/promises", "gpui-base" and "gpui-kit" resolve to the fakes here.
 import { registerHooks } from "node:module";
 
 const FAKES = {
   herdr: new URL("./herdr.mjs", import.meta.url).href,
   websocket: new URL("./websocket.mjs", import.meta.url).href,
   net: new URL("./net.mjs", import.meta.url).href,
+  "fs/promises": new URL("./fs.mjs", import.meta.url).href,
   "gpui-base": new URL("./gpui-base.mjs", import.meta.url).href,
   "gpui-kit": new URL("./gpui-kit.mjs", import.meta.url).href,
 };

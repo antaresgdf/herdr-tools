@@ -26,5 +26,6 @@ test("dialog specs open ws-git views with their machine", () => {
   for (const spec of [spaceDialog({ dir: "/" }), newTaskDialog({ dir: "/" }), openTaskDialog({ dir: "/" }), reposDialog({ root: "/" })]) {
     assert.equal(spec.mod, "ws-git");
     assert.equal(spec.kind, "dialog");
+    assert.equal(spec.height, undefined);
   }
 });

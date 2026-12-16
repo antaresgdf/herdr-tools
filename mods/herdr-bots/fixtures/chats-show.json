@@ -1,0 +1,58 @@
+{
+  "run": {
+    "bot": "41620000-d23b-4a36-a629-d7fce83501b7",
+    "source": "schedule",
+    "prompt": "Собери утреннюю сводку по acme-api. Что закончили вчера и что делать дальше?\n\nПроверь, нет ли незакрытых ревью и PR. Приложи полный отчёт.",
+    "automation": "a_AF3WTZAVMAPOZ3KVUL527OYAFP",
+    "automationName": "Утренний обзор",
+    "trigger": {
+      "schedule": "daily@09:00"
+    },
+    "since": "2026-12-01T10:00:00+03:00",
+    "runsIn": "new",
+    "agent": {
+      "agent": "codex"
+    },
+    "resultsTo": "herdr",
+    "id": "r_76fbb0000c5f753ecdbe6fa924ca9e0d41dd6516f9ee05466ad58bc6cc02cdef",
+    "createdAt": "2026-12-12T09:00:00+03:00",
+    "slot": "2026-12-12T09:00:00+03:00",
+    "status": "done",
+    "number": 17,
+    "terminal": "t17",
+    "session": "83e8968b-b3ab-4441-bfe9-2934e0e9cabc",
+    "sendingAt": "2026-12-12T09:00:01+03:00",
+    "turn": "turn-17",
+    "startedAt": "2026-12-12T09:00:02+03:00",
+    "endedAt": "2026-12-12T09:02:06+03:00",
+    "result": {
+      "text": "Вчера слили PR #1285. Без ревью и PR остались тесты импорта. Сегодня жду CI в PR #1290.",
+      "files": [
+        "1/standup.md"
+      ]
+    }
+  },
+  "journal": [
+    {
+      "terminal": "t17",
+      "session": "83e8968b-b3ab-4441-bfe9-2934e0e9cabc",
+      "run": "r_76fbb0000c5f753ecdbe6fa924ca9e0d41dd6516f9ee05466ad58bc6cc02cdef",
+      "number": 17,
+      "turn": "turn-17",
+      "at": "2026-12-12T09:00:02+03:00",
+      "event": "prompt",
+      "text": "Собери утреннюю сводку по acme-api. Что закончили вчера и что делать дальше?\n\nПроверь, нет ли незакрытых ревью и PR. Приложи полный отчёт.",
+      "origin": "schedule"
+    },
+    {
+      "terminal": "t17",
+      "session": "83e8968b-b3ab-4441-bfe9-2934e0e9cabc",
+      "run": "r_76fbb0000c5f753ecdbe6fa924ca9e0d41dd6516f9ee05466ad58bc6cc02cdef",
+      "number": 17,
+      "turn": "turn-17",
+      "at": "2026-12-12T09:02:06+03:00",
+      "event": "answer",
+      "text": "Вчера слили PR #1285. Без ревью и PR остались тесты импорта. Сегодня жду CI в PR #1290."
+    }
+  ]
+}

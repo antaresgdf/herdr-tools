@@ -2,8 +2,8 @@
 
 **English** | [Русский](how-to.ru.md)
 
-Short recipes for common jobs. Each gives the Herdr way and the `ws` command that does the same. The commands
-run in the project root or a task folder; `-C DIR` runs them elsewhere. Flags go before the arguments. For the first steps, see
+Short recipes for common jobs in Herdr and the terminal. Run `ws` commands in the project root or a task
+folder, or use `-C DIR` elsewhere. Flags go before the arguments. For the first steps, see
 [Getting started](getting-started.md).
 
 - [Share the project config with your team](#share-the-project-config-with-your-team)
@@ -15,6 +15,7 @@ run in the project root or a task folder; `-C DIR` runs them elsewhere. Flags go
 - [Branch a task from another branch](#branch-a-task-from-another-branch)
 - [Reopen a task](#reopen-a-task)
 - [Set the project's agents from a terminal](#set-the-projects-agents-from-a-terminal)
+- [Watch a pull request](#watch-a-pull-request)
 - [Repair a project after a move](#repair-a-project-after-a-move)
 - [Work on another machine](#work-on-another-machine)
 - [Install a language server](#install-a-language-server)
@@ -120,13 +121,31 @@ ws up PRJ-42   # check the task and add what it lacks
 ## Set the project's agents from a terminal
 
 ```sh
-ws agent ls                                                       # agents and their models and levels
+ws agent ls -json                                                 # roles, unavailable roles and modelFlags
+ws agent models -agent claude                                     # models and their effort levels
 ws repo agents -task '{"agent":"claude","model":"opus","effort":"high"}'
 ws repo agents -commit '{"agent":"codex","model":"","effort":"low"}'
 ws repo agents -commit null                                       # no commit profile
 ```
 
-Without a commit profile, `ws message` uses the task profile with effort `low`, then the default agent.
+Choose an agent with the `task` role for new tasks and one with `commit` for commit messages.
+Without a commit profile, `ws message` uses the task agent and model and lets the agent choose the effort.
+If that agent lacks `commit`, set a separate commit profile. Without either profile, the panel passes
+the default agent. For Pi, run `ws agent models -agent pi` and use the full `provider/id` as the model.
+
+## Watch a pull request
+
+With [a bot set up](bots.md#create-your-first-bot) and `gh` signed in, ask in Home Chat
+“Watch acme/api#87 for item #1 for two hours. Put the item in Waiting and tell me how the checks end.”
+To add just the one-time rule yourself, replace `scout`, `1` and the PR with your own values.
+
+```sh
+herdr-bots item list -bot scout
+herdr-bots automations watch-pr -bot scout -item 1 -for 2h 'acme/api#87'
+```
+
+The command prints the rule ID. Linking a rule leaves the item's status alone. Look for the result
+in **Inbox** and on the item. Omit `-item 1` to watch without an item, or `-for 2h` to wait without a deadline.
 
 ## Repair a project after a move
 

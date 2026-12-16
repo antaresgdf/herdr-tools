@@ -31,10 +31,6 @@ var Conventions = []string{
 	".commitlintrc", ".commitlintrc.json", ".commitlintrc.yaml", ".commitlintrc.yml", ".commitlintrc.js", ".commitlintrc.cjs",
 }
 
-// CommitEffort is the effort a task's agent writes commit messages with when
-// the project names no commit agent: a message needs little thinking.
-const CommitEffort = "low"
-
 // Options tunes Suggest.
 type Options struct {
 	// Hint is what the person typed so far: what the change is about.
@@ -55,29 +51,23 @@ type Result struct {
 // ErrNothingStaged means there is no change to describe.
 var ErrNothingStaged = errors.New("nothing is staged")
 
-// Choose returns the profile that writes commit messages in p: the given
-// one, else the project's commit agent, else its task agent with a low
-// effort, else the default agent with its own model and effort.
+// Choose prefers the given profile, then Commit, then Task without effort,
+// then the default agent.
 func Choose(p *project.Project, given agent.Profile, defaultAgent string) (agent.Profile, error) {
-	if given.Agent != "" {
-		return given, nil
-	}
-	if a := p.Config.Agents; a != nil {
-		if a.Commit != nil {
-			return *a.Commit, nil
-		}
-		if a.Task != nil {
-			prof := *a.Task
-			if s, ok := agent.Lookup(prof.Agent); ok && slices.Contains(s.Efforts, CommitEffort) {
-				prof.Effort = CommitEffort
-			}
-			return prof, nil
+	if given.Agent == "" {
+		a := p.Config.Agents
+		switch {
+		case a != nil && a.Commit != nil:
+			given = *a.Commit
+		case a != nil && a.Task != nil:
+			given = agent.Profile{Agent: a.Task.Agent, Model: a.Task.Model}
+		case defaultAgent != "":
+			given = agent.Profile{Agent: defaultAgent}
+		default:
+			return agent.Profile{}, errors.New("no agent writes commit messages: choose one in the project's Agents settings (agents.commit in .ws.json)")
 		}
 	}
-	if defaultAgent != "" {
-		return agent.Profile{Agent: defaultAgent}, nil
-	}
-	return agent.Profile{}, errors.New("no agent writes commit messages: choose one in the project's Agents settings (agents.commit in .ws.json)")
+	return given, given.Require(agent.Commit)
 }
 
 // Suggest asks the chosen agent for the message of the staged changes in dir.

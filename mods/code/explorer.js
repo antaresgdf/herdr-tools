@@ -3,7 +3,8 @@
 // and keyboard navigation.
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
-import { theme, watchFolder, run, notify, home, window } from "herdr";
+import { theme, notify, home, window } from "herdr";
+import { onMain } from "./navigation.js";
 import { revealLabel } from "./lib/desktop.js";
 import * as io from "./io.js";
 import { rows as treeRows, Decorations } from "./lib/tree.js";
@@ -11,8 +12,8 @@ import { join, relative, dirname, validName } from "./lib/paths.js";
 import { languageOf } from "./lib/lang.js";
 import { openFile, showPanel, liveFiles, activeFile } from "./context.js";
 import { icon, toolButton, statusColor } from "./widgets.js";
-import { menuHeight } from "./dialogs.js";
 import { fill, spinner } from "./ui.js";
+import { DiskWatch, places, gitMatters, within } from "./watch.js";
 
 const ROW = 24;
 const REMOTE_POLL = 5000;
@@ -24,7 +25,7 @@ export class Explorer {
   constructor(panel) {
     this.panel = panel;
     this.ws = null; // the workspace shown; null: none, and nothing here can be acted on
-    this.watchRun = 0; // the watch loop that may go on (watch): a tree left and shown again starts another
+    this.disk = new DiskWatch((paths, cx) => this.changed(paths, cx));
     this.left = null; // the last one, while the next is worked out (leave)
     this.scroll = VirtualListScrollHandle.new();
     this.input = InputState.new({ value: "" });
@@ -40,6 +41,9 @@ export class Explorer {
     this.loading = new Set();
     this.loads.clear();
     this.decor = new Decorations();
+    this.repos = null; // the repositories' names the places are of
+    /** @type {import("./watch.js").Place[]} */
+    this.places = []; // where they keep their index and HEAD (watch.js)
     this.selected = null;
     this.inline = null;
     this.error = null;
@@ -64,9 +68,7 @@ export class Explorer {
   }
 
   stopFollowing() {
-    this.watchRun++;
-    this.watching?.cancel();
-    this.watching = null;
+    this.disk.stop();
     this.polling?.cancel();
     this.polling = null;
   }
@@ -110,6 +112,7 @@ export class Explorer {
   pump(cx) {
     if (this.refreshDue) { this.refreshDue = false; cx.spawn(async (cx) => this.refreshAll(cx)); }
     if (this.watchDue) { this.watchDue = false; this.watch(this.ws, cx); }
+    this.disk.start(cx);
     if (this.loads.size) {
       const rels = [...this.loads];
       this.loads.clear();
@@ -184,6 +187,8 @@ export class Explorer {
         const repos = await io.repositories(ws.root, ws.machine);
         const statuses = await io.gitStatus(ws.root, repos, ws.machine);
         if (this.ws !== ws) continue; // another workspace: its own look, asked for meanwhile, is next
+        await this.followRepos(ws, repos);
+        if (this.ws !== ws) continue;
         const decor = new Decorations();
         for (const { repo, status } of statuses) decor.addRepo(repo, status);
         this.decor = decor;
@@ -205,7 +210,7 @@ export class Explorer {
   // watch follows changes on disk: folder listings and Git status. Another
   // machine, and a home folder (its caches change all the time), are polled.
   watch(ws, cx) {
-    if (ws.machine || ws.root === home()) {
+    if (this.polled(ws)) {
       this.polling?.cancel();
       this.polling = cx.timer.every(REMOTE_POLL, (cx) => {
         if (this.ws !== ws || this.panel.tab !== "files") return;
@@ -214,38 +219,52 @@ export class Explorer {
       });
       return;
     }
-    const run = ++this.watchRun;
-    cx.spawn(async (cx) => {
-      while (this.ws === ws && run === this.watchRun) {
-        this.watching = watchFolder(ws.root);
-        let changed;
-        try { changed = await this.watching; } catch { return; }
-        if (this.ws !== ws || run !== this.watchRun || !changed.length) continue;
-        const folders = new Set();
-        let all = false, git = false;
-        for (const path of changed) {
-          if (path === ws.root) { all = true; break; }
-          const rel = relative(ws.root, path);
-          if (rel === null) continue;
-          if (/(^|\/)\.git(\/|$)/.test(rel)) { git = true; continue; }
-          git = true;
-          const parent = rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "";
-          if (this.listings.has(parent)) folders.add(parent);
-        }
-        // Let a burst of events (a checkout, a build) settle first; a busy
-        // tree (a home folder) reports often, so refreshes are spaced out.
-        if (all) {
-          await this.refreshAll(cx);
-          await cx.sleep(3000);
-          continue;
-        }
-        await cx.sleep(300);
-        if (this.ws !== ws) continue; // folders of the place left
-        await this.load([...folders], cx);
-        if (git) await this.refreshGit(cx);
-        await cx.sleep(700);
-      }
-    });
+    this.disk.follow(this.followed(ws));
+  }
+
+  polled(ws) {
+    return Boolean(ws.machine) || ws.root === home();
+  }
+
+  // followed lists the folders to follow: the workspace, and the .git folders
+  // of its worktrees, where a commit made in a terminal shows.
+  followed(ws) {
+    const outside = this.places.filter((p) => p.git && !(ws.real && within(ws.real, p.git))).map((p) => p.git);
+    return [...new Set([ws.root, ...outside])];
+  }
+
+  // followRepos follows the workspace's repositories too, once they are known
+  // or changed: from the next render, which refreshGit asks for.
+  async followRepos(ws, repos) {
+    const names = repos.join("\0");
+    if (this.polled(ws) || names === this.repos) return;
+    const [root, ...found] = await places([ws.root, ...repos.map((repo) => join(ws.root, repo))]);
+    if (this.ws !== ws) return;
+    ws.real = root.real;
+    this.repos = names;
+    this.places = found;
+    this.disk.follow(this.followed(ws));
+  }
+
+  // changed lists again the open folders that paths are in, and reads Git's status when they can change it.
+  async changed(paths, cx) {
+    const ws = this.ws;
+    if (!ws) return;
+    ws.real ??= (await places([ws.root]))[0].real;
+    if (this.ws !== ws) return;
+    if (paths.some((path) => path === ws.root || path === ws.real)) return this.refreshAll(cx);
+    const folders = new Set();
+    let git = false;
+    for (const path of paths) {
+      if (!gitMatters(path, this.places)) continue;
+      git = true;
+      const rel = ws.real && relative(ws.real, path);
+      if (!rel || /(^|\/)\.git(\/|$)/.test(rel)) continue;
+      const parent = rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "";
+      if (this.listings.has(parent)) folders.add(parent);
+    }
+    if (folders.size) await this.load([...folders], cx);
+    if (git) await this.refreshGit(cx);
   }
 
   // reveal opens the folders above path and selects it.
@@ -378,7 +397,7 @@ export class Explorer {
       title: `Move ${rel.slice(rel.lastIndexOf("/") + 1)} to the Trash?`,
       body: `The ${what} can be restored from the Trash.`,
       buttons: [{ id: "cancel", label: "Cancel" }, { id: "trash", label: "Move to Trash", kind: "danger" }],
-    }, { width: 400, height: 140 });
+    }, { width: 400 });
     if (choice !== "trash") return;
     if (this.ws !== ws) { // the question was about a tree that is not shown any more
       notify({ title: "Delete", body: `${rel} was not moved to the Trash: the panel shows another folder now.`, level: "warning" });
@@ -409,7 +428,7 @@ export class Explorer {
       { id: "rename", label: "Rename…", keys: "F2" }, { id: "delete", label: "Move to Trash", keys: "⌘⌫", danger: true },
     ];
     cx.notify();
-    const choice = await this.panel.replies.ask("menu", { items }, { kind: "popup", width: 230, height: menuHeight(items) });
+    const choice = await this.panel.replies.ask("menu", { items }, { kind: "popup", width: 230 });
     if (this.ws !== ws) return; // the menu was of a tree that is not shown any more
     const full = join(this.ws.root, rel);
     const folder = row.dir ? full : dirname(full);
@@ -420,7 +439,7 @@ export class Explorer {
     else if (choice === "copy") cx.write_to_clipboard(full);
     else if (choice === "copyRel") cx.write_to_clipboard(rel);
     else if (choice === "finder") io.openOnDesktop(full, true);
-    else if (choice === "terminal") run("tab.new", { space: this.ws.space, folder, focus: true });
+    else if (choice === "terminal") onMain(["tab.new", { space: this.ws.space, folder, focus: true }]);
     else if (choice === "find") showPanel("search", { include: `${relative(this.ws.root, folder) || "."}/**` });
     cx.notify();
   }

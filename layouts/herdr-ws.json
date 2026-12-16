@@ -321,6 +321,18 @@
               "window_drag": true
             },
             {
+              "id": "bots-tabs",
+              "type": "block",
+              "hidden": true,
+              "window_drag": true,
+              "content": {
+                "mod": "herdr-bots",
+                "props": {
+                  "view": "tabs"
+                }
+              }
+            },
+            {
               "id": "code-button",
               "type": "block",
               "size": {
@@ -338,11 +350,25 @@
               "id": "ws-button",
               "type": "block",
               "size": {
-                "px": 84
+                "px": 76
               },
               "window_drag": true,
               "content": {
                 "mod": "ws-git",
+                "props": {
+                  "view": "button"
+                }
+              }
+            },
+            {
+              "id": "bots-button",
+              "type": "block",
+              "size": {
+                "px": 82
+              },
+              "window_drag": true,
+              "content": {
+                "mod": "herdr-bots",
                 "props": {
                   "view": "button"
                 }
@@ -368,34 +394,76 @@
               "type": "row",
               "children": [
                 {
-                  "id": "main",
-                  "type": "block",
-                  "content": {
-                    "tab": "active",
-                    "pane": {
-                      "header": {
-                        "content": {
-                          "mod": "sheet-pane"
+                  "id": "main-stack",
+                  "type": "stack",
+                  "active": "main",
+                  "children": [
+                    {
+                      "id": "main",
+                      "type": "block",
+                      "content": {
+                        "tab": "active",
+                        "pane": {
+                          "header": {
+                            "content": {
+                              "mod": "sheet-pane"
+                            },
+                            "height": 32,
+                            "program_background": true
+                          },
+                          "background": "background",
+                          "border": {
+                            "width": 1,
+                            "color": "background"
+                          },
+                          "focus": {
+                            "width": 1,
+                            "color": "accent"
+                          },
+                          "focus_lone": false,
+                          "veil": 0.15000000596046448,
+                          "gap": 1,
+                          "lone": true
+                        }
+                      },
+                      "background": "border"
+                    },
+                    {
+                      "id": "bot-area",
+                      "type": "stack",
+                      "active": "bot-term",
+                      "children": [
+                        {
+                          "id": "bot-term",
+                          "type": "block",
+                          "content": {
+                            "agent": "focused"
+                          }
                         },
-                        "height": 32,
-                        "program_background": true
-                      },
-                      "background": "background",
-                      "border": {
-                        "width": 1,
-                        "color": "background"
-                      },
-                      "focus": {
-                        "width": 1,
-                        "color": "accent"
-                      },
-                      "focus_lone": false,
-                      "veil": 0.15000000596046448,
-                      "gap": 1,
-                      "lone": true
+                        {
+                          "id": "bot-code",
+                          "type": "block",
+                          "content": {
+                            "mod": "code",
+                            "props": {
+                              "view": "editor",
+                              "bot": true
+                            }
+                          }
+                        },
+                        {
+                          "id": "bot-chat",
+                          "type": "block",
+                          "content": {
+                            "mod": "herdr-bots",
+                            "props": {
+                              "view": "chat"
+                            }
+                          }
+                        }
+                      ]
                     }
-                  },
-                  "background": "border"
+                  ]
                 },
                 {
                   "id": "panel",
@@ -420,6 +488,16 @@
                           "type": "block",
                           "content": {
                             "mod": "ws-git",
+                            "props": {
+                              "view": "panel"
+                            }
+                          }
+                        },
+                        {
+                          "id": "bots",
+                          "type": "block",
+                          "content": {
+                            "mod": "herdr-bots",
                             "props": {
                               "view": "panel"
                             }

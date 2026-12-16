@@ -32,6 +32,11 @@ func Uninstall(ctx context.Context, p Paths, out io.Writer, stop func(context.Co
 	if err := stop(ctx); err != nil {
 		return fmt.Errorf("stop the language-server daemon: %w", err)
 	}
+	releaseBots, err := stopBots(ctx, p)
+	if err != nil {
+		return fmt.Errorf("stop the Bots daemon: %w", err)
+	}
+	defer releaseBots()
 	for _, link := range st.Links {
 		if _, err := os.Lstat(link); err != nil {
 			continue
@@ -60,6 +65,7 @@ func Uninstall(ctx context.Context, p Paths, out io.Writer, stop func(context.Co
 	_ = os.Remove(p.writesLockPath())
 	_ = os.Remove(p.lockPath()) // ours, held until this returns; flock does not need the name
 	_, _ = fmt.Fprintf(out, "herdr-tools %s removed. Its mods and layout stay in Herdr: delete them there, after switching layouts (ctrl-shift-l).\n", st.Version)
+	_, _ = fmt.Fprintf(out, "Bot data stays in %s. Bot chats and other bot terminals stay open.\n", BotsDir(p.Home))
 	return nil
 }
 

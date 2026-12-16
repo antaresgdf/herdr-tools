@@ -1,0 +1,438 @@
+{
+  "daemon": {
+    "pid": 4182,
+    "version": "0.9.1",
+    "api": 13,
+    "tickAt": "2026-12-12T11:58:30+03:00",
+    "sources": {
+      "herdr": {
+        "status": "ok"
+      },
+      "telegram": {
+        "41620000-d23b-4a36-a629-d7fce83501b7": { "status": "ok" },
+        "41620000-d23b-4a36-a629-d7fce83501b1": { "status": "ok" }
+      }
+    }
+  },
+  "bots": [
+    {
+      "id": "41620000-d23b-4a36-a629-d7fce83501b7",
+      "slug": "petrovich",
+      "name": "Петрович",
+      "telegram": {
+        "binding": "bea0bfe9-14ae-4f5d-9550-98f3468b9732",
+        "since": "2026-12-12T10:00:00+03:00",
+        "id": 12340001,
+        "name": "PetrovichBot",
+        "owner": 51000042,
+        "ownerName": "Анна",
+        "chat": 63000042,
+        "storage": "keychain",
+        "tidy": true
+      },
+      "agent": {
+        "agent": "codex"
+      },
+      "ready": true,
+      "setup": "done",
+      "paused": false,
+      "needsYou": 2,
+      "workers": [
+        {
+          "terminal": "t51",
+          "item": 40,
+          "name": "Build",
+          "status": "working",
+          "cwd": "/repo.tasks/fix/src",
+          "task": "/repo.tasks/fix",
+          "startedAt": "2026-12-12T11:54:00+03:00",
+          "prs": ["acme/api#87"]
+        }
+      ],
+      "waiting": [
+        {
+          "id": "r_a7937b64b8caa58f03721bb6bacf5c78cb235febe0e70b1b84cd99541461a08e",
+          "number": 3,
+          "automationName": "Утренний обзор",
+          "status": "waiting_limit",
+          "resumeAt": "2026-12-12T17:00:00+03:00"
+        },
+        {
+          "id": "r_1d9283d848ea941ace1fe0d2378ef8b70056a0d4d1648b95a322d90163e78285",
+          "number": 4,
+          "automationName": "Утренний обзор",
+          "status": "deferred_limit",
+          "resumeAt": "2026-12-12T15:00:00+03:00"
+        }
+      ],
+      "running": [
+        {
+          "terminal": "t2",
+          "status": "blocked",
+          "run": {
+            "id": "r_4a03ce2c15ff6537cd84aa62cfbd4181fa09ce3c0ef4d3060fac6037ea8944a9",
+            "number": 18,
+            "startedAt": "2026-12-12T11:54:00+03:00",
+            "automationName": "Проверка агента"
+          }
+        }
+      ],
+      "hooks": {
+        "lastAt": "2026-12-12T11:54:00+03:00",
+        "missing": []
+      },
+      "chat": {
+        "terminal": "t1",
+        "status": "idle"
+      },
+      "items": [
+        {
+          "n": 41,
+          "title": "Выпустить acme-api",
+          "status": "needs_you",
+          "ask": {
+            "question": "Когда начать выпуск?",
+            "options": [
+              "В 15:00",
+              "Завтра"
+            ],
+            "recommended": "В 15:00",
+            "askedAt": "2026-12-12T11:57:00+03:00"
+          }
+        },
+        {
+          "n": 42,
+          "title": "Проверить исправление",
+          "status": "waiting",
+          "waiting": {
+            "note": "Жду завершения CI",
+            "wake": "a_KGTUHTXWKEDWB64E4WYEO6VQ34"
+          }
+        },
+        {
+          "n": 40,
+          "title": "Разобрать отчёт",
+          "status": "working"
+        },
+        {
+          "n": 43,
+          "title": "Обновить инструкцию",
+          "status": "planned"
+        }
+      ],
+      "memory": {
+        "chars": 3828
+      },
+      "tidy": {
+        "nextAt": "2026-12-13T03:00:00+03:00",
+        "status": "applied"
+      }
+    },
+    {
+      "id": "41620000-d23b-4a36-a629-d7fce83501b1",
+      "slug": "scout",
+      "name": "Смотритель",
+      "telegram": {
+        "binding": "ec15c908-4dfb-49b1-90f7-c63ee1c77b79",
+        "since": "2026-12-12T10:04:00+03:00",
+        "id": 12340002,
+        "name": "ScoutBot",
+        "storage": "keychain",
+        "tidy": false,
+        "request": { "user": 51000042, "name": "Анна", "chat": 63000042, "at": "2026-12-12T10:05:00+03:00" }
+      },
+      "agent": {
+        "agent": "claude"
+      },
+      "ready": false,
+      "setup": "pending",
+      "paused": false,
+      "needsYou": 0,
+      "workers": [],
+      "waiting": [],
+      "running": [],
+      "hooks": {
+        "missing": []
+      },
+      "chat": {
+        "terminal": "t3",
+        "status": null
+      },
+      "items": [],
+      "memory": {
+        "chars": 0
+      },
+      "tidy": {
+        "nextAt": "2026-12-13T03:00:00+03:00"
+      }
+    },
+    {
+      "id": "41620000-d23b-4a36-a629-d7fce83501b2",
+      "slug": "ops",
+      "name": "Дежурный",
+      "agent": {
+        "agent": "codex"
+      },
+      "ready": true,
+      "setup": "done",
+      "paused": false,
+      "needsYou": 0,
+      "workers": [],
+      "waiting": [],
+      "running": [
+        {
+          "terminal": "t4",
+          "status": "working",
+          "run": {
+            "id": "r_46a4dd0f21a14a73026618a49920dd54e9c25f6a0883c0211a807e896f99e87e",
+            "number": 23,
+            "startedAt": "2026-12-12T11:50:00+03:00",
+            "automationName": "Проверка журналов"
+          }
+        }
+      ],
+      "hooks": {
+        "missing": []
+      },
+      "items": [],
+      "memory": {
+        "chars": 1024
+      },
+      "tidy": {
+        "nextAt": "2026-12-13T03:00:00+03:00"
+      }
+    },
+    {
+      "id": "41620000-d23b-4a36-a629-d7fce83501b3",
+      "slug": "archive",
+      "name": "Архивариус",
+      "agent": {
+        "agent": "claude"
+      },
+      "ready": true,
+      "setup": "done",
+      "paused": true,
+      "needsYou": 0,
+      "workers": [],
+      "waiting": [],
+      "running": [],
+      "hooks": {
+        "missing": []
+      },
+      "items": [],
+      "memory": {
+        "chars": 2103
+      },
+      "tidy": {
+        "nextAt": "2026-12-13T03:00:00+03:00"
+      }
+    },
+    {
+      "id": "41620000-d23b-4a36-a629-d7fce83501b4",
+      "slug": "review",
+      "name": "Ревьюер",
+      "agent": {
+        "agent": "codex"
+      },
+      "ready": true,
+      "setup": "done",
+      "paused": false,
+      "needsYou": 0,
+      "workers": [],
+      "waiting": [],
+      "running": [],
+      "hooks": {
+        "missing": []
+      },
+      "next": {
+        "name": "PR review",
+        "at": "2026-12-12T13:00:00+03:00"
+      },
+      "chat": {
+        "terminal": "t5",
+        "status": "done"
+      },
+      "items": [],
+      "memory": {
+        "chars": 6134
+      },
+      "tidy": {
+        "nextAt": "2026-12-13T03:00:00+03:00"
+      }
+    },
+    {
+      "id": "41620000-d23b-4a36-a629-d7fce83501b5",
+      "slug": "qa",
+      "name": "Тестировщик",
+      "agent": {
+        "agent": "claude"
+      },
+      "ready": true,
+      "setup": "done",
+      "paused": false,
+      "needsYou": 0,
+      "workers": [],
+      "waiting": [],
+      "running": [],
+      "hooks": {
+        "missing": []
+      },
+      "chat": {
+        "terminal": "t6",
+        "status": "error"
+      },
+      "error": "Agent failed to start",
+      "items": [],
+      "memory": {
+        "chars": 55
+      },
+      "tidy": {
+        "nextAt": "2026-12-13T03:00:00+03:00"
+      }
+    },
+    {
+      "id": "41620000-d23b-4a36-a629-d7fce83501b6",
+      "slug": "docs",
+      "name": "Редактор",
+      "agent": {
+        "agent": "codex"
+      },
+      "ready": true,
+      "setup": "done",
+      "paused": false,
+      "needsYou": 0,
+      "workers": [],
+      "waiting": [],
+      "running": [],
+      "hooks": {
+        "lastAt": "2026-12-12T11:00:30+03:00",
+        "missing": [
+          {
+            "terminal": "t7",
+            "hook": "Stop",
+            "field": "last_assistant_message"
+          }
+        ]
+      },
+      "chat": {
+        "terminal": "t7",
+        "status": "idle"
+      },
+      "items": [],
+      "memory": {
+        "chars": 412
+      },
+      "tidy": {
+        "nextAt": "2026-12-13T03:00:00+03:00"
+      }
+    },
+    {
+      "id": "41620000-d23b-4a36-a629-d7fce83501b8",
+      "slug": "assistant",
+      "name": "Помощник",
+      "agent": {
+        "agent": "claude"
+      },
+      "ready": true,
+      "setup": "pending",
+      "paused": false,
+      "needsYou": 0,
+      "workers": [],
+      "waiting": [],
+      "running": [],
+      "hooks": {
+        "missing": []
+      },
+      "chat": {
+        "terminal": "t8",
+        "status": "idle"
+      },
+      "items": [],
+      "memory": {
+        "chars": 0
+      },
+      "tidy": {
+        "nextAt": "2026-12-13T03:00:00+03:00"
+      }
+    },
+    {
+      "id": "41620000-d23b-4a36-a629-d7fce83501b9",
+      "slug": "design",
+      "name": "Дизайнер",
+      "agent": {
+        "agent": "codex"
+      },
+      "ready": true,
+      "setup": "done",
+      "paused": false,
+      "needsYou": 0,
+      "workers": [],
+      "waiting": [],
+      "running": [],
+      "hooks": {
+        "missing": []
+      },
+      "items": [],
+      "memory": {
+        "chars": 30
+      },
+      "tidy": {}
+    }
+  ],
+  "inbox": {
+    "unread": 4,
+    "items": [
+      {
+        "id": "r_76fbb0000c5f753ecdbe6fa924ca9e0d41dd6516f9ee05466ad58bc6cc02cdef",
+        "bot": "41620000-d23b-4a36-a629-d7fce83501b7",
+        "at": "2026-12-12T09:02:06+03:00",
+        "kind": "result",
+        "title": "Утренний обзор",
+        "preview": "Вчера слили PR #1285. Без ревью и PR остались тесты импорта. Сегодня жду CI в PR #1290.",
+        "run": "r_76fbb0000c5f753ecdbe6fa924ca9e0d41dd6516f9ee05466ad58bc6cc02cdef",
+        "read": false
+      },
+      {
+        "id": "r_8935abbb621edb8a6b06e62956f877ad6ad34d8e80072d0bbd854b0abc4d2a86",
+        "bot": "41620000-d23b-4a36-a629-d7fce83501b7",
+        "at": "2026-12-11T18:42:00+03:00",
+        "kind": "error",
+        "title": "Проверка агента",
+        "preview": "timeout",
+        "run": "r_8935abbb621edb8a6b06e62956f877ad6ad34d8e80072d0bbd854b0abc4d2a86",
+        "read": true
+      },
+      {
+        "id": "r_51974b1568054eecd1f55b34bd8cd22033974aba449485eccd6f1b97f18bb995",
+        "bot": "41620000-d23b-4a36-a629-d7fce83501b6",
+        "at": "2026-12-12T10:50:00+03:00",
+        "kind": "error",
+        "title": "Проверка тестов",
+        "preview": "hook_missing",
+        "run": "r_51974b1568054eecd1f55b34bd8cd22033974aba449485eccd6f1b97f18bb995",
+        "read": false
+      },
+      {
+        "id": "r_44ce7f4ce848864f3f98e16af5365ebf2a6133326de3287255382eda1a2f310b",
+        "bot": "41620000-d23b-4a36-a629-d7fce83501b4",
+        "at": "2026-12-12T08:30:00+03:00",
+        "kind": "result",
+        "title": "PR review",
+        "preview": "Проверил изменения. Замечаний нет.",
+        "run": "r_44ce7f4ce848864f3f98e16af5365ebf2a6133326de3287255382eda1a2f310b",
+        "read": false
+      },
+      {
+        "id": "r_5cf7acf34bc0cdf2f9189402c1cf7297b27c921d988fbcf3532456623a7219cd",
+        "bot": "41620000-d23b-4a36-a629-d7fce83501b7",
+        "at": "2026-12-11T03:04:00+03:00",
+        "kind": "tidy",
+        "title": "Tidy-up",
+        "run": "r_5cf7acf34bc0cdf2f9189402c1cf7297b27c921d988fbcf3532456623a7219cd",
+        "read": false,
+        "preview": "Вынес детали тестов в отдельную тему."
+      }
+    ]
+  },
+  "more": false
+}

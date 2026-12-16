@@ -35,12 +35,12 @@ func TestChoose(t *testing.T) {
 	}
 	testutil.WriteFile(t, filepath.Join(f.Root, ".ws.json"), `{"repos":{"api":{}},"agents":{"task":{"agent":"claude","model":"opus","effort":"max"}}}`)
 	p = load(t, f.Root)
-	if got, _ := Choose(p, agent.Profile{}, "codex"); got != (agent.Profile{Agent: "claude", Model: "opus", Effort: "low"}) {
-		t.Fatalf("task agent with a low effort: %+v", got)
+	if got, _ := Choose(p, agent.Profile{}, "codex"); got != (agent.Profile{Agent: "claude", Model: "opus"}) {
+		t.Fatalf("task agent and model only: %+v", got)
 	}
-	testutil.WriteFile(t, filepath.Join(f.Root, ".ws.json"), `{"repos":{"api":{}},"agents":{"task":{"agent":"claude"},"commit":{"agent":"codex","model":"m"}}}`)
+	testutil.WriteFile(t, filepath.Join(f.Root, ".ws.json"), `{"repos":{"api":{}},"agents":{"task":{"agent":"claude"},"commit":{"agent":"codex","model":"m","effort":"max"}}}`)
 	p = load(t, f.Root)
-	if got, _ := Choose(p, agent.Profile{}, ""); got != (agent.Profile{Agent: "codex", Model: "m"}) {
+	if got, _ := Choose(p, agent.Profile{}, ""); got != (agent.Profile{Agent: "codex", Model: "m", Effort: "max"}) {
 		t.Fatalf("commit agent: %+v", got)
 	}
 	if got, _ := Choose(p, agent.Profile{Agent: "claude", Effort: "high"}, ""); got != (agent.Profile{Agent: "claude", Effort: "high"}) {

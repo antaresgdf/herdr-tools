@@ -6,6 +6,7 @@ export const v_flex = element;
 export const v_virtual_list = element;
 export const Scrollbar = { new: element, vertical: element };
 export const Checkbox = { new: element };
+export const Popover = { new: element };
 export const Switch = { new: element };
 export const Input = { new: element };
 export const Textarea = { new: element };

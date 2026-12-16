@@ -8,12 +8,12 @@ command and option, see the [ws reference](../ws/README.md). Terms are in the [g
 ## Mods show, CLIs do
 
 herdr-tools has two halves. The **mods** run inside Herdr and draw the sidebar, the panels, the dialogs and the
-editor. The **CLIs** (`ws`, `herdr-agents`, `herdr-tools`) do the work: git, files, network. A mod never
+editor. The **CLIs** (`ws`, `herdr-agents`, `herdr-bots`, `herdr-tools`) handle git, files and the network. A mod never
 changes a repository itself: it runs `ws` and shows the JSON it prints.
 
 This split has three effects:
 
-- Everything a button does, you can do in a terminal, and an agent can do it too. `ws up`, `ws status`,
+- People and agents can also manage projects from a terminal. `ws up`, `ws status`,
   `ws commit` work the same with or without Herdr.
 - A space on another machine works the same: the mod runs the CLI there through `hc`.
 - The mods and the CLIs must agree on the commands and their JSON. That agreement is the **API** number. A mod
@@ -107,6 +107,18 @@ the agent the staged diff, the last commit subjects and the repository's commit 
 follows the history's style. The diff goes to that agent's provider. The agent runs without tools and without a
 saved session; only the **Commit** button commits.
 
+## Bots across spaces
+
+A [bot](bots.md) belongs to you across projects. Its Home Chat, runs and files have a separate group
+of tabs. Selecting one leaves your space, its machine and its tabs in place. The bot works locally,
+even when the space is on another machine.
+
+The `herdr-bots` daemon runs in an `hc` terminal. It watches local agent events, schedules work and
+collects answers through hooks. The window reads its status. An item records the outcome you asked for,
+progress and pending decisions, so a new chat can pick up the work. Memory holds longer-lived facts.
+The bot and its reviewer have your permissions. Their changes to memory go into a private file history
+that you can inspect and undo.
+
 ## The release and its checks
 
 A Herdr gallery entry is files: layouts, mods, keys. The programs those mods need are not in the entry. So the
@@ -132,6 +144,7 @@ their own names:
   functions;
 - a **fork** is a clone that herdr-tools changes further.
 
+All three are forks, including `sheet-tabs-ws` for the bot tab group.
 After a Herdr update, `make sync-upstream` copies the clones again and merges Herdr's changes into the forks with
 a three-way merge. Details: [docs/agents.md](agents.md#clones-of-shipped-mods).
 

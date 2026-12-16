@@ -1,0 +1,8 @@
+{
+  "id": "41620000-d23b-4a36-a629-d7fce83501b1",
+  "slug": "scout",
+  "name": "Смотритель",
+  "agent": { "agent": "claude" },
+  "paused": false,
+  "setup": "pending"
+}

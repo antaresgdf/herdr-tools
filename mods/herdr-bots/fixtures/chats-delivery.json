@@ -1,0 +1,43 @@
+{
+  "run": {
+    "id": "r_9f6b358a58c4db1192c783ee4672157734a6fcb79af76b757d418c7bee0788ca",
+    "bot": "41620000-d23b-4a36-a629-d7fce83501b7",
+    "createdAt": "2026-12-12T08:58:00+03:00",
+    "source": "schedule",
+    "prompt": "Что с обновлением?",
+    "automation": "a_KGTUHTXWKEDWB64E4WYEO6VQ34",
+    "automationName": "Обновление",
+    "trigger": {
+      "schedule": "daily@08:58"
+    },
+    "since": "2026-12-01T10:00:00+03:00",
+    "slot": "2026-12-12T08:58:00+03:00",
+    "runsIn": "new",
+    "agent": {
+      "agent": "codex"
+    },
+    "resultsTo": "telegram",
+    "status": "done",
+    "number": 16,
+    "terminal": "t16",
+    "startedAt": "2026-12-12T08:58:02+03:00",
+    "endedAt": "2026-12-12T08:59:00+03:00",
+    "result": {
+      "text": "Жду результатов CI в PR #1290.",
+      "files": []
+    },
+    "delivery": {
+      "binding": "bea0bfe9-14ae-4f5d-9550-98f3468b9732",
+      "chat": 63000042,
+      "question": "Что с обновлением?",
+      "parts": [
+        {
+          "text": "Жду результатов CI в PR #1290.",
+          "attempts": 6,
+          "error": "Connection failed after 6 attempts."
+        }
+      ]
+    }
+  },
+  "journal": []
+}

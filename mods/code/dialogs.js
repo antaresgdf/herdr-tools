@@ -23,11 +23,11 @@ export class Replies {
   /**
    * @param {string} view
    * @param {object} spec
-   * @param {{ width?: number, height?: number, kind?: import("herdr").OverlaySpec["kind"], at?: import("herdr").OverlaySpec["at"] }} [options]
+   * @param {{ width?: number, kind?: import("herdr").OverlaySpec["kind"], at?: import("herdr").OverlaySpec["at"] }} [options]
    */
-  ask(view, spec, { width = 420, height, kind = "dialog", at } = {}) {
+  ask(view, spec, { width = 420, kind = "dialog", at } = {}) {
     const reply = newId();
-    openOverlay({ mod: MODS.code, kind, width, height, at, modal: kind === "dialog", props: { ...spec, view, reply } });
+    openOverlay({ mod: MODS.code, kind, width, at, modal: kind === "dialog", props: { ...spec, view, reply } });
     return new Promise((resolve) => this.waiting.set(reply, resolve));
   }
 
@@ -99,7 +99,10 @@ export class Dialog {
         .border_1().border_color(t.input).bg(t.background).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .child(Input.new(this.input).w_full().text_size(13))))
       .when(Boolean(p.error), (el) => el.child(div().text_size(12).text_color(t.ansi1).child(p.error)))
-      .when(p.view === "compare", (el) => el.child(div().flex_1().min_h(0).rounded(6).border_1().border_color(t.border).overflow_hidden()
+      // A native Editor requests only two rows. Allow a line box per diff line and both borders.
+      .when(p.view === "compare", (el) => el.child(div().flex_initial().min_h(0)
+        .h(p.diff.split("\n").length * Math.ceil(Number(settings().font_size) * 1.6) + 2)
+        .rounded(6).border_1().border_color(t.border).overflow_hidden()
         .child(Editor.new(this.diff).size_full())))
       .child(h_flex().gap(8).justify_end().children(buttons));
   }
@@ -113,15 +116,15 @@ export class Dialog {
       const at = live.indexOf(this.sel ?? -1);
       this.sel = live[(at + by + live.length) % live.length];
     };
-    return v_flex().id("menu").w_full().max_h(600).overflow_y_scrollbar().py(4).bg(t.popover).text_color(t.foreground).text_size(12.5)
+    return v_flex().id("menu").size_full().overflow_y_scrollbar().py(4).bg(t.popover).text_color(t.foreground).text_size(12.5)
       .track_focus(this.handle).on_key_down((e, cx) => {
         if (e.keystroke === "escape") this.answer(null, cx);
         else if (e.keystroke === "down" || e.keystroke === "up") { move(e.keystroke === "down" ? 1 : -1); cx.notify(); }
         else if (e.keystroke === "enter" && this.sel !== undefined) this.answer(items[this.sel].id, cx);
       })
       .children(items.map((item, i) => item.separator
-        ? div().id(`sep${i}`).h(1).my(4).mx(8).bg(t.border)
-        : h_flex().id(`m-${i}`).h(26).mx(4).px(8).gap(12).items_center().rounded(5)
+        ? div().id(`sep${i}`).h(1).flex_none().my(4).mx(8).bg(t.border)
+        : h_flex().id(`m-${i}`).h(26).flex_none().mx(4).px(8).gap(12).items_center().rounded(5)
           .when(i === this.sel, (el) => el.bg(t.selected))
           .when(Boolean(item.danger), (el) => el.text_color(t.ansi1))
           .when(Boolean(item.disabled), (el) => el.text_color(t.dim).tooltip(item.disabled === true ? "Not available here" : item.disabled))
@@ -129,9 +132,4 @@ export class Dialog {
           .child(div().flex_1().truncate().child(item.label))
           .when(Boolean(item.keys), (el) => el.child(div().text_size(11).text_color(t.dim).child(item.keys)))));
   }
-}
-
-// menuHeight is the height a menu of these items needs.
-export function menuHeight(items) {
-  return 8 + items.reduce((h, item) => h + (item.separator ? 9 : 26), 0);
 }

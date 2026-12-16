@@ -7,7 +7,7 @@ import { KEYS, MODS } from "./contracts.js";
 
 const MOD = MODS.wsGit;
 /** @type {import("herdr").OverlaySpec} */
-const LARGE = { mod: MOD, kind: "dialog", width: 560, height: 600 };
+const LARGE = { mod: MOD, kind: "dialog", width: 560 };
 
 // New space: a folder, then, for a folder of git clones, the ws project it becomes.
 // create false makes the folder a project and keeps the space that is there.
@@ -34,7 +34,7 @@ export function reposDialog({ root, machine }) {
  * @returns {import("herdr").OverlaySpec}
  */
 export function newTaskDialog({ dir, machine }) {
-  return { mod: MOD, kind: "dialog", width: 480, height: 620, props: { view: "task", dir, machine: machine ?? null } };
+  return { mod: MOD, kind: "dialog", width: 480, props: { view: "task", dir, machine: machine ?? null } };
 }
 
 // The tasks of the project dir is in; with remove, it starts by asking to remove that task.
@@ -43,7 +43,7 @@ export function newTaskDialog({ dir, machine }) {
  * @returns {import("herdr").OverlaySpec}
  */
 export function openTaskDialog({ dir, machine, remove }) {
-  return { mod: MOD, kind: "dialog", width: 480, height: 440, props: { view: "up", dir, machine: machine ?? null, ...(remove ? { remove } : {}) } };
+  return { mod: MOD, kind: "dialog", width: 480, props: { view: "up", dir, machine: machine ?? null, ...(remove ? { remove } : {}) } };
 }
 
 // The shared key where the sidebar records each space's ws project:

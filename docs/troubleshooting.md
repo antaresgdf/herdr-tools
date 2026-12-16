@@ -16,7 +16,8 @@ problems you can meet in the window.
 | Check | `FAIL` means | Do |
 |---|---|---|
 | `state`, `current`, `release` | no release is installed, `current` is not the one the last install recorded, or the release this `herdr-tools` runs from is broken (with `-on`: the one the mods here use) | restart Herdr: the mods install the release their `release.js` names; watch the notifications |
-| `ws`, `herdr-agents` | the CLI does not run, or its version or API differs from the release | same as above; an update of the mods without a restart can cause it |
+| `ws`, `herdr-agents`, `herdr-bots` | the CLI does not run, or its version or API differs from the release | restart Herdr after updating the mods |
+| `agent claude`, `agent codex`, `agent pi` | the installed agent's help failed or lacks flags used by `ws` or `herdr-bots` | check the installed agent version and its help in a login shell |
 | `rg` | ripgrep of the release does not run | install the release again (restart Herdr) |
 | `git` | no `git` on `PATH` | Linux: install git (`sudo apt install git`); macOS: restart Herdr, the release brings git |
 | `link <name>` | a link in `~/.local/bin` is missing or points outside the release | restart Herdr; if `~/.local/bin` holds someone else's file with that name, remove or rename it first |
@@ -116,11 +117,27 @@ fix for each one that loses no work. The finding table is in the [ws reference](
 
 ## ✦ Generate fails
 
-- No commit agent: set one in **Repositories → Agents**, or set a default agent in Agents settings.
+- The button is off: its tooltip names the reason. No commit agent: set one in **Repositories → Agents**, or set a
+  default agent in Agents settings.
 - The agent is not signed in or not on `PATH`: run it once in a terminal.
 - The agent's CLI changed its flags: `herdr-tools doctor` checks that the installed agents name the flags `ws`
   passes.
 - The agent does not answer within 2 minutes: pick a faster model for commit messages.
+
+## Bots stopped or a reply is missing
+
+- **Bots daemon stopped** → wait 30 seconds after wake, then click **Start**. Check the connection
+  and last update under **Bots settings** (gear). **Open terminal** there shows the daemon.
+- If a bot stays silent, choose **Run doctor** in the chat header or bot menu. **Fix** applies available
+  repairs and checks again. Follow the remaining actions and check **Chats** before sending another
+  message. See [Bots diagnostics](bots.md#if-bots-stops-responding).
+- If Codex reports `shell_environment_policy`, check `~/.codex/config.toml` and the project's
+  `.codex/config.toml`. Keep `inherit = "core"`. Allow `HERDR_*`, `HOME` and `PATH` through any
+  `include_only` or `filters` rules. Check that `exclude` and `set` leave the same home and that
+  `herdr-bots` resolves to `~/.local/bin/herdr-bots`. Choose **Run doctor** for chat. For a worker,
+  check its working directory and start the assignment again. If you use a private hc session,
+  Codex commands also need that session's `HC_SESSION` and any custom XDG paths.
+- If ⌘W closes the hidden space tab while you are in a bot tab, [merge the new keys](../README.md#update-and-uninstall).
 
 ## Limits show an error or nothing
 

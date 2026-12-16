@@ -1,5 +1,5 @@
 // Generated from shared/tools.js by tools/sync-shared.mjs: edit that file, then run make sync-shared.
-// Where herdr-tools' CLIs (ws, herdr-agents, herdr-tools, rg) are and how
+// Where herdr-tools' CLIs (ws, herdr-agents, herdr-bots, herdr-tools, rg) are and how
 // to tell they fit these mods. They live in herdr-tools' data folder on each
 // machine (the mods install them: env.js), and the install always links
 // ~/.local/bin/herdr-tools into it. That machine's own shell follows the
@@ -8,7 +8,7 @@
 // No "herdr" import here: env.js runs them, node tests load this file.
 
 // The API the mods are written for: ws/internal/version API. Raise both together.
-export const API = 8;
+export const API = 13;
 
 // The exit code for a CLI that is not installed there. The command checks the
 // file itself: sh's own code differs (127 in dash and zsh, 126 in macOS's bash 3.2).

@@ -21,7 +21,7 @@ export const UNLOCKED = "ws-git.unlocked";
 
 /** @param {{ machine: string, key: string, again?: { dir: string, op: string } | null }} of */
 export function openUnlock({ machine, key, again = null }) {
-  openOverlay({ mod: MODS.wsGit, kind: "dialog", width: 440, height: 210, props: { view: "unlock", machine, key, again } });
+  openOverlay({ mod: MODS.wsGit, kind: "dialog", width: 440, props: { view: "unlock", machine, key, again } });
 }
 
 // unlock gives the passphrase to herdr-tools here; rejects with why the key stays locked.
