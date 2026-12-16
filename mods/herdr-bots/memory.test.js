@@ -11,6 +11,8 @@ import { parseStatus, label, color, summary } from "./state.js";
 const fixture = name => JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url)));
 const bot = fixture("show"), card = fixture("inbox-tidy"), history = fixture("history"), diff = fixture("history-diff");
 const [night, edit, owner, undo, undone, first] = history;
+// Local time, without the fixture's offset: the panel words it as Dec 9 in any time zone.
+undo.time = undone.undoneAt = "2026-12-09T14:05:00";
 const source = {
   herdr: `export const terminals = () => globalThis.__herdrFake.terminals ?? [], hc = () => globalThis.__herdrFake.daemon, window = () => ({ platform: 'macos' });
     export const checking = () => !!globalThis.__herdrFake.checking;
@@ -74,6 +76,7 @@ function respond(handler = () => null, models = () => ok({ models: [] })) {
     const name = args[1] === "-json" ? args[0] : args[0] + "-" + args[1];
     if (name === "doctor") return ok({ agent: args.at(-1), status: "signed_in" });
     if (name === "inbox-show") return ok(card);
+    if (name === "history") return ok(history);
     if (name === "send") return ok({ id: "r_reply" });
     return ok(fixture(name));
   };
@@ -2188,11 +2191,12 @@ async function press(d, id, value = {}) {
   await flush();
   return draw(d);
 }
-const next = a => a[1] === "next" ? a.at(-1).includes("61") ? error(2, "-trigger: minute") : ok({ next: ["2026-12-16T09:00:00+03:00", "2026-12-17T09:00:00+03:00"] }) : null;
+// Without an offset the times are local, as the dialog shows them in any time zone.
+const next = a => a[1] === "next" ? a.at(-1).includes("61") ? error(2, "-trigger: minute") : ok({ next: ["2026-12-16T09:00:00", "2026-12-17T09:00:00"] }) : null;
 
 test("an empty list offers templates, a new automation is created with every choice", async t => {
   // Today's runs are worded without a date: keep both of `next` after today.
-  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-15T12:00:00+03:00") });
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-15T12:00:00") });
   let added;
   const calls = setup(a => next(a) ?? (a[1] === "add" ? ok(added = { ...rules[0], id: "a_new", name: "New" }) : a[1] === "list" ? ok(added ? [added] : []) : a[1] === "show" ? ok(added)
     : a[0] === "chats" ? ok({ sessions: [], runs: [] }) : a[1] === "runs" ? ok([]) : null));

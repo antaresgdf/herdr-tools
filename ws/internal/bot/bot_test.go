@@ -33,6 +33,16 @@ func read(t *testing.T, home, name string) string {
 	return string(data)
 }
 
+// same compares bots with Since as an instant: in UTC a time read from JSON has
+// another Location than time.Now, so == differs.
+func same(a, b Bot) bool {
+	if !a.Tidy.Since.Equal(b.Tidy.Since) {
+		return false
+	}
+	a.Tidy.Since = b.Tidy.Since
+	return a == b
+}
+
 func TestHome(t *testing.T) {
 	before := agent.Registry
 	t.Cleanup(func() { agent.Registry = before })
@@ -62,7 +72,7 @@ func TestHome(t *testing.T) {
 	if _, err := New(t.Context(), root, b.Slug, "Other", "", b.Agent, NoLaunch); !errors.Is(err, os.ErrExist) {
 		t.Fatal(err)
 	}
-	if got, err := Load(root, "demo"); err != nil || got != b {
+	if got, err := Load(root, "demo"); err != nil || !same(got, b) {
 		t.Fatal(got, err)
 	}
 	name, other, model, empty := "Новое имя", "claude", "opus", ""
@@ -359,7 +369,7 @@ echo '{"result":{"terminals":[{"address":"t1","state":"live","labels":{"herdr.bo
 	if files, err := os.ReadDir(b.State); err != nil || len(files) != 0 {
 		t.Fatal(files, err)
 	}
-	if got, err := Load(root, "demo"); err != nil || got != next {
+	if got, err := Load(root, "demo"); err != nil || !same(got, next) {
 		t.Fatal(got, err)
 	}
 }
