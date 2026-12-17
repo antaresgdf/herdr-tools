@@ -57,12 +57,16 @@ func TestBotInstructionCommands(t *testing.T) {
 
 func probeScript(c command, mode string) string { return fakeAgent(c, "codex", mode) }
 
+// fakeAgent starts Python once itself and names the interpreter that ran: the
+// first start can take seconds (/usr/bin/python3 of macOS looks for Xcode's),
+// and the CLI gives an agent five to answer.
 func fakeAgent(c command, name, mode string) string {
-	py, err := exec.LookPath("python3")
+	out, err := exec.CommandContext(c.Context(), "python3", "-ISc", "import json, pathlib, sys; print(sys.executable)").Output()
 	must(c.T, err)
+	py := strings.TrimSpace(string(out))
 	path, err := filepath.Abs("../../internal/agent/testdata/" + name + ".py")
 	must(c.T, err)
-	return "CASE=" + mode + " exec " + py + " -IS " + path + " \"$@\""
+	return "CASE=" + mode + " exec '" + py + "' -IS " + path + " \"$@\""
 }
 
 func signIn(c command) {
