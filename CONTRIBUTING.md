@@ -45,9 +45,10 @@ Edit a shared module in `shared/`, then run `make sync-shared`. A copy in `mods/
 ```sh
 make lint            # shared/ copies, node --check, tsc against the installed Herdr's API, sh -n of the install script, gofmt and go vet
 make test            # node --test, go test -race, lspd tests
-make ci              # before a push: GitHub's tests on a fresh clone of the last commit, in UTC, with an empty HOME
+make ci              # before a commit: every test on a clean copy of this checkout, in UTC, with an empty HOME
 make ci-linux        # the same in an Ubuntu container, which also finds what differs on Linux
 make check-bots      # bot integration tests with a private hc core, temporary HOME and fake agents
+make check-chat      # macOS: bot chat with the real Codex and Claude Code programs and a local model server
 make eval-bots       # live memory prompt checks with Codex by default, or make eval-bots AGENT=claude
 make install         # this computer's release into dist/ and its install by the same script the mods use
 make herdr           # this checkout's mods and layout into Herdr's home, over the old ones (development)
@@ -57,6 +58,9 @@ make check-linux     # Linux releases in docker containers: remote install, CLIs
 make check-upstream  # exit 1 when Herdr changed the shipped mods the clones are made from
 make sync-upstream   # after a Herdr update: clones again, forks by three-way merge
 ```
+
+Nothing runs on GitHub: every check is local. In Claude Code, `/prepare-commit` raises the version, writes the
+changelog, builds the release and runs all the checks; the commit stays with you.
 
 Run `make lint` before `make test`. A fix or a change in behavior comes with a test that shows it.
 

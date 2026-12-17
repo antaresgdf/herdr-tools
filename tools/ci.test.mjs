@@ -1,22 +1,25 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ROOT } from "./dist.mjs";
-import { script, steps } from "./ci.mjs";
+import { copyTree, script } from "./ci.mjs";
 
-test("make ci runs the workflow's commands", () => {
-  const workflow = readFileSync(join(ROOT, ".github/workflows/test.yml"), "utf8");
-  const found = steps(workflow);
-  assert.equal(found.length, workflow.match(/\brun:/g)?.length, "every run step is read");
-  assert.ok(found.includes("make -C ws lint test"));
-  assert.deepEqual(steps("steps:\n  - name: Lint\n    run: make lint\n  - run: make test\n"), ["make lint", "make test"]);
-});
-
-test("a run step it cannot read is an error, not a check left out", () => {
-  assert.throws(() => steps("  - run: |\n      make lint\n"), /one-line/);
-  assert.throws(() => steps("  - uses: actions/checkout@v4\n"), /no run steps/);
+test("the checked copy has changed and new files as they are now, not ignored or deleted ones", (t) => {
+  const top = mkdtempSync(join(tmpdir(), "ci-test-"));
+  t.after(() => rmSync(top, { recursive: true, force: true }));
+  const root = join(top, "root"), dir = join(top, "copy");
+  execFileSync("git", ["init", "--quiet", root]);
+  for (const name of ["changed", "deleted"]) writeFileSync(join(root, name), "old");
+  writeFileSync(join(root, ".gitignore"), "ignored\n");
+  execFileSync("git", ["add", "."], { cwd: root });
+  writeFileSync(join(root, "changed"), "now");
+  rmSync(join(root, "deleted"));
+  for (const name of ["new file", "ignored"]) writeFileSync(join(root, name), name);
+  copyTree(root, dir);
+  assert.deepEqual(readdirSync(dir).sort(), [".gitignore", "changed", "new file"]);
+  assert.equal(readFileSync(join(dir, "changed"), "utf8"), "now");
 });
 
 test("every command runs, and the failed ones are named", () => {

@@ -1,6 +1,5 @@
-# The machine of make ci-linux (tools/ci.mjs): GitHub's ubuntu-latest as far as
-# the tests see it. Not root, as there: root reads files the tests make
-# unreadable. /bin is /usr/bin, and gh is in it.
+# The machine of make ci-linux (tools/ci.mjs). Not root: root reads files the
+# tests make unreadable. /bin is /usr/bin, and gh is in it.
 ARG GO
 FROM golang:${GO} AS go
 FROM node:lts AS node

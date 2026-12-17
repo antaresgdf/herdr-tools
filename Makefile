@@ -54,8 +54,8 @@ release: dist
 publish:
 	node tools/release.mjs publish
 
-# Before a push: what GitHub's tests (.github/workflows/test.yml) would say of the last
-# commit. ci runs them here, ci-linux in an Ubuntu container (docker).
+# Before a commit: every test on a clean copy of this checkout, in UTC, with an empty HOME.
+# ci runs them here, ci-linux in an Ubuntu container (docker).
 ci:
 	node tools/ci.mjs
 

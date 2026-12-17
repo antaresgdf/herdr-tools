@@ -47,9 +47,10 @@ tools/                  dist.mjs (сборка), release.mjs (закреплен
 ```sh
 make lint            # копии shared/, node --check, tsc по API установленного Herdr, sh -n скрипта установки, gofmt и go vet
 make test            # node --test, go test -race, тесты lspd
-make ci              # перед push: тесты GitHub на свежем клоне последнего коммита, в UTC и с пустым HOME
+make ci              # перед коммитом: все тесты на чистой копии рабочей папки, в UTC и с пустым HOME
 make ci-linux        # то же в контейнере Ubuntu: находит и то, что на Linux иначе
 make check-bots      # интеграционные тесты ботов со своим ядром hc, временным HOME и подставными агентами
+make check-chat      # macOS: чат ботов с настоящими программами Codex и Claude Code и локальным сервером модели
 make eval-bots       # проверка промптов памяти с настоящим Codex по умолчанию или make eval-bots AGENT=claude
 make install         # релиз для этого компьютера в dist/ и его установка тем же скриптом, что у модов
 make herdr           # моды и layout этой копии в домашнюю папку Herdr, поверх прежних (разработка)
@@ -59,6 +60,9 @@ make check-linux     # релизы Linux в контейнерах docker: уд
 make check-upstream  # код 1, если Herdr поменял встроенные моды, от которых сделаны клоны
 make sync-upstream   # после обновления Herdr: клоны заново, форки — трёхсторонним слиянием
 ```
+
+На GitHub ничего не запускается: все проверки локальные. В Claude Code `/prepare-commit` поднимает версию,
+пишет журнал изменений, собирает релиз и запускает все проверки; коммит остаётся за вами.
 
 Запускайте `make lint` до `make test`. Исправление или изменение поведения приходит с тестом, который его показывает.
 
