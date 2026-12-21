@@ -13,6 +13,8 @@
 //                   folder of clones a multi-repo one, an empty folder a new project (space.js)
 //   "repos"         dialog: a project's repositories, ws check and its fixes (compose.js)
 //   "unlock"        dialog: the passphrase of an SSH key another machine's git waits for (unlock.js)
+//   "login"         dialog: a machine that needs a login, with a key or a password (login.js)
+//   "update"        dialog: bring a machine up to this computer (update.js)
 //   "diff"          a tab of the space: one file's change, staged, unstaged or
 //                   of a commit, opened from the panel (difftab.js)
 import { View, div, svg } from "gpui-kit";
@@ -25,10 +27,13 @@ import { Nav } from "./history.js";
 import { ws, wsCall, wsJSON, json, failure, failureOn, upOutcome, explain, UP_TIMEOUT } from "./ws.js";
 import { NewSpace, showSpace, openNewSpace } from "./space.js";
 import { NewTask } from "./task.js";
-import { newTaskDialog, openTaskDialog, reposDialog } from "./dialogs.js";
+import { newTaskDialog, openTaskDialog, reposDialog, updateDialog } from "./dialogs.js";
 import { Drafts } from "./drafts.js";
 import { Composition } from "./compose.js";
 import { UnlockKey, UNLOCKED } from "./unlock.js";
+import { LogIn } from "./login.js";
+import { UpdateMachine } from "./update.js";
+import { machineOfCommand } from "./machineupdate.js";
 import { DiffTab } from "./difftab.js";
 import { button, iconButton, checkbox, spinner, note, EDGE, LIST, ROW, BOX } from "./ui.js";
 import { BLOCKS, KEYS } from "./contracts.js";
@@ -96,6 +101,8 @@ export default class WsTasks extends View {
     else if (this.view === "repos") this.screen = new Composition(this.handle, cx);
     else if (this.view === "task") this.screen = new NewTask(this.handle, cx);
     else if (this.view === "unlock") this.screen = new UnlockKey(this.handle);
+    else if (this.view === "login") this.screen = new LogIn(this.handle, cx);
+    else if (this.view === "update") this.screen = new UpdateMachine(this.handle, cx);
     else if (this.view === "diff") this.screen = new DiffTab(cx);
     else this.initUp(cx);
   }
@@ -126,7 +133,8 @@ export default class WsTasks extends View {
     const panels = /** @type {string[]} */ (shared(KEYS.panels) ?? ["files", "changes"]);
     const next = [...panels.filter((p) => present.includes(p) && p !== PANEL), PANEL];
     if (next.join() !== panels.join()) setShared(KEYS.panels, next);
-    // Palette entries reach the shown button: ws-git.toggle, .history, .space, .task and .repos.
+    // Palette entries reach the shown button: ws-git.toggle, .history, .space, .task and .repos;
+    // the sidebar's Update notice, ws-git.update_<machine in hex>.
     cx.spawn(async (cx) => {
       for (;;) {
         const command = await nextCommand();
@@ -138,6 +146,8 @@ export default class WsTasks extends View {
         if (command === "space") openNewSpace({ dir: contextDir(), machine: focusedMachine() });
         if (command === "repos") await openRepos(contextDir(), focusedMachine());
         if (command === "task") openOverlay(newTaskDialog({ dir: contextDir(), machine: focusedMachine() }));
+        const machine = machineOfCommand(command);
+        if (machine) openOverlay(updateDialog({ machine }));
         cx.notify();
       }
     });

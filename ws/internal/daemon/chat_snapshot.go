@@ -16,6 +16,7 @@ import (
 	"herdr-tools/ws/internal/agent"
 	"herdr-tools/ws/internal/bot"
 	"herdr-tools/ws/internal/botjournal"
+	"herdr-tools/ws/internal/botrun"
 	"herdr-tools/ws/internal/botrun/records"
 )
 
@@ -44,16 +45,17 @@ type chatUpdate struct {
 
 type chatDiagnosis struct {
 	agent.Diagnosis
-	Home        string `json:"home"`
-	Permissions string `json:"permissions"`
-	Trusted     bool   `json:"trusted"`
-	Saved       bool   `json:"saved"`
+	Home        string          `json:"home"` // where the agent works
+	Permissions bot.Permissions `json:"permissions"`
+	Trusted     bool            `json:"trusted"`
+	Saved       bool            `json:"saved"`
 }
 
 type chatSnapshot struct {
 	Bot          string             `json:"bot"`
 	Conversation string             `json:"conversation"`
 	Title        string             `json:"title"`
+	Dedicated    bool               `json:"dedicated,omitempty"` // belongs to one automation
 	Segment      string             `json:"segment"`
 	Profile      agent.Profile      `json:"profile"`
 	Run          string             `json:"run"`
@@ -65,7 +67,9 @@ type chatSnapshot struct {
 	UpdatedAt    time.Time          `json:"updatedAt"`
 	Queued       int                `json:"queued"`
 	Queue        []queuedMessage    `json:"queue"`
+	Paused       bool               `json:"paused,omitempty"` // the queue waits for the owner
 	CanStop      bool               `json:"canStop"`
+	CanAdd       bool               `json:"canAdd,omitempty"` // the running turn takes queued messages
 	Questions    []botjournal.Event `json:"questions"`
 	Tools        []botjournal.Event `json:"tools"`
 	Tail         *botjournal.Event  `json:"tail,omitempty"`
@@ -88,14 +92,20 @@ type queuedMessage struct {
 	Via       string         `json:"via,omitempty"`
 	Choice    *agent.Profile `json:"choice,omitempty"`
 	Editable  bool           `json:"editable"`
+	Addable   bool           `json:"addable,omitempty"`
+	Adding    bool           `json:"adding,omitempty"` // the running turn has not read it yet
 	Truncated bool           `json:"truncated,omitempty"`
 }
 
 func snapshot(b bot.Bot, c botjournal.Conversation, access agent.Diagnosis) chatSnapshot {
-	v := chatSnapshot{Bot: b.ID, Conversation: c.ID, Title: c.Title, Profile: c.Profile, Segment: c.CurrentSegment.ID,
+	permissions := bot.Full
+	if b.Asks() {
+		permissions = bot.Ask
+	}
+	v := chatSnapshot{Bot: b.ID, Conversation: c.ID, Title: c.Title, Dedicated: c.Dedicated, Profile: c.Profile, Segment: c.CurrentSegment.ID,
 		Run: c.Run, Attempt: c.Attempt, MessageID: c.LastMessageID, Through: c.LastPosition.Cursor(b.ID, c.ID),
 		Status: c.Status, Reason: c.Reason, ResetAt: c.ResetAt, ActualProfile: c.ActualProfile, Questions: []botjournal.Event{}, Tools: []botjournal.Event{}, Queue: []queuedMessage{},
-		Diagnosis: chatDiagnosis{Diagnosis: access, Home: b.Home, Permissions: "full", Trusted: b.Trusted(), Saved: true}}
+		Diagnosis: chatDiagnosis{Diagnosis: access, Home: b.Dir(), Permissions: permissions, Trusted: b.Trusted(), Saved: true}}
 	switch {
 	case access.Code == "signed_out":
 		v.State = "waiting_login"
@@ -129,15 +139,19 @@ func (p *batch) snapshots() {
 		counts[r.Conversation]++
 		if r.Source == "owner" {
 			queues[r.Conversation] = append(queues[r.Conversation], queuedMessage{MessageID: r.MessageID, Run: r.ID, Text: r.Prompt,
-				Files: r.Attachments, At: r.CreatedAt, Via: r.Via, Choice: r.Choice, Editable: r.Editable()})
+				Files: r.Attachments, At: r.CreatedAt, Via: r.Via, Choice: r.Choice, Editable: r.Editable(), Addable: r.Addable(), Adding: r.Addition != nil})
 		}
 	}
 	for id, c := range p.s.Conversations {
 		slot := p.h.slot(id)
 		if slot.turn == nil {
-			slot.view = snapshot(p.Bot, c, p.h.access)
+			slot.view = snapshot(p.Bot, c, p.access(id))
+			slot.view.Paused = !botrun.Hold(p.runs, id, c.PausedAt).IsZero()
 			if counts[id] > 0 && slot.view.State == "idle" {
 				slot.view.State = "queued"
+				if slot.view.Paused {
+					slot.view.State = "paused"
+				}
 			}
 		} else {
 			p.h.active = true
@@ -232,12 +246,18 @@ func (d *server) publishChats() error {
 func (h *home) summary() botView {
 	b := h.view
 	b.Warnings = h.access.Warnings
-	if s := h.chats[b.MainConversation]; s != nil {
+	if s := h.chats[b.MainConversation]; s != nil && b.Project == "" {
 		v := s.view
 		b.ChatState = v.State
 		if v.State == "error" || v.State == "waiting_login" {
 			b.Error = cmp.Or(b.Error, v.Diagnosis.Message, v.Reason)
 			b.Action = v.Diagnosis.Action
+		}
+	}
+	b.Chats = slices.Clone(b.Chats)
+	for i, c := range b.Chats {
+		if s := h.chats[c.ID]; s != nil {
+			b.Chats[i].State = s.view.State
 		}
 	}
 	for id, s := range h.chats {

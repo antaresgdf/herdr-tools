@@ -15,6 +15,11 @@
       "title": "Agent activity",
       "command": "herdr-agents.activity",
       "words": "agents activity usage tokens cost limits dashboard"
+    },
+    {
+      "title": "Agent sessions",
+      "command": "herdr-agents.sessions",
+      "words": "agents sessions history resume continue conversations claude codex"
     }
   ]
 }

@@ -32,6 +32,26 @@ It is a copy of the shipped `sheet-side` (`mod.clone`, Herdr 0.1.21) with projec
 - If `ws` cannot run on a machine that answers git, `ws` is not installed there: its spaces are not grouped.
 - **+** in the Spaces header and next to a machine opens the ws-git New space dialog (pick a folder, then, for a
   folder with clones, the new project's repositories). Without the ws-git mod **+** does nothing.
+- A connected machine that is behind this computer shows **Update available** with **Update**. On the narrow
+  rail, a dot marks its icon, and a click opens the dialog. The sidebar runs `herdr-tools update -check` for each
+  connected machine when it connects, every hour, and when its hc version changes. It keeps the answer in shared
+  `machines.updates` and notifies once for each new set of versions. Right-click a machine for
+  **Check for updates…**. The ws-git dialog lists Herdr core, herdr-tools, the mods there and each agent.
+  herdr-tools' own parts are checked by default, agents are not. **Update** runs the steps in order and stops at
+  the first error. The dialog checks the machine again after each attempt. A retry skips completed steps.
+  After a successful update, the dialog runs doctor on the machine.
+- A machine that needs a login shows **Log in** and **Copy**, which copies `hc machine login <name>`
+  (on the narrow rail, click its icon). Log in first tries the keys
+  this computer has, in `~/.ssh` and the SSH agent: when one is enough, the machine connects and nothing is asked.
+  Otherwise the ws-git dialog offers the ways the server takes:
+  - **SSH key**: the keys in `~/.ssh` and those of your SSH configuration, with what the server said of each, or a file
+    you choose. A key with a passphrase asks for it. The key goes to this computer's SSH agent, so the machine
+    reconnects by itself until you log out or restart. On macOS the passphrase can also be kept in the Keychain: with
+    `UseKeychain yes` in `~/.ssh/config`, ssh takes it from there after a restart.
+  - **Password**: for the user in the machine's address. It is not stored, so the machine asks again when the
+    connection ends.
+  - **Use a terminal** runs `hc machine login <name>` in a new tab on this computer, even when a space of that machine
+    is shown. Only there can you accept a server key this computer does not know, or enter a code.
 - The pencil on a project header (and on the ghost row) opens the Repositories dialog. Next to it, `⚠ N` is the
   number of `ws check` findings. The check runs when the project appears, after a dialog changes the project
   (shared `ws.compose.at`) and once a minute while the window is in front.

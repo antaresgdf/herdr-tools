@@ -12,11 +12,12 @@ case = os.environ["CASE"]
 feature = "default_mode_request_user_input"
 chat = ("HERDR_BOT_ID", "HERDR_CONVERSATION_ID", "HERDR_RUN_ID", "HERDR_ATTEMPT")
 worker = ("HERDR_BOT_WORKER", "HERDR_BOT_WORK_ID")
-keys = worker if case.startswith("worker") else () if case == "history" else chat
+project = case.startswith("approve")
+keys = worker if case.startswith("worker") else ("HERDR_BOT_BG",) if project else () if case == "history" else chat
 assert not any(k in os.environ for k in (*chat, *worker, "HC_TERMINAL_ID", "HERDR_BOT_BG") if k not in keys)
 flags = [arg for k in sorted(keys) for arg in ("-c", f"shell_environment_policy.set.{k}={json.dumps(os.environ[k])}")]
-assert sys.argv[1:] == ["--disable", "memories", "-c", "memories.generate_memories=false",
-                        "-c", f"features.{feature}=true", "-c", "suppress_unstable_features_warning=true",
+memories = [] if project else ["--disable", "memories", "-c", "memories.generate_memories=false"]
+assert sys.argv[1:] == [*memories, "-c", f"features.{feature}=true", "-c", "suppress_unstable_features_warning=true",
                         *flags, "app-server", "--listen", "stdio://"]
 
 
@@ -55,6 +56,9 @@ if case == "key":
 cfg["shell_environment_policy"] = dict(inherit="core")
 if keys == worker:
     cfg["shell_environment_policy"]["include_only"] = ["HERDR_*", "HOME", "PATH"]
+granular = dict(granular=dict(rules=True))
+if case == "approve_own":
+    cfg.update(approval_policy=granular, sandbox_mode="read-only")
 if case == "probe":
     assert [os.environ[k] for k in chat] == ["probe", "probe", "probe", "1"]
 reply("config/read", config=cfg)
@@ -125,7 +129,8 @@ expected_effort = "low" if case == "manual_profile" else cfg.get("model_reasonin
 assert p["model"] == expected_model
 assert p.get("config", {}).get("model_reasoning_effort") == expected_effort
 actual_effort = "medium" if case == "manual_actual" else expected_effort
-assert p["sandbox"] == "danger-full-access" and p["approvalPolicy"] == "never"
+access = (p.get("sandbox"), p.get("approvalPolicy"))
+assert access == {"approve": ("workspace-write", "on-request"), "approve_own": (None, None)}.get(case, ("danger-full-access", "never")), access
 if resume:
     assert p["threadId"] == "thread" and p["excludeTurns"]
 else:
@@ -134,6 +139,8 @@ opened = dict(thread=dict(id="thread", path="/lab/rollout"), cwd=p["cwd"], model
               model="other" if case == "mismatch" else expected_model,
               reasoningEffort="low" if case == "effort" else actual_effort,
               sandbox=dict(type="dangerFullAccess"), approvalPolicy="never")
+if project:
+    opened.update(sandbox=dict(type="workspaceWrite"), approvalPolicy=granular)
 send(dict(id=req["id"], result=opened))
 if case in ("mismatch", "effort"):
     sys.exit()
@@ -160,10 +167,12 @@ while resume:
         item = dict(type="agentMessage", id="a", phase="final_answer" if cursor else "commentary", text="same")
         page = dict(data=[dict(turnId="foreign" if case == "wrong_item" else args["turnId"], item=item)],
                     nextCursor=None if cursor else "more")
+        if not cursor:
+            page["data"].insert(0, dict(turnId=page["data"][0]["turnId"], item=dict(type="userMessage", id="u", clientId="id", content=[])))
     send(dict(id=query["id"], result=page))
 if not resume:
     query = receive("turn/start")
-assert [os.environ[k] for k in ("HERDR_BOT_ID","HERDR_CONVERSATION_ID","HERDR_RUN_ID","HERDR_ATTEMPT")] == ["bot","chat","run","2"]
+assert project or [os.environ[k] for k in ("HERDR_BOT_ID","HERDR_CONVERSATION_ID","HERDR_RUN_ID","HERDR_ATTEMPT")] == ["bot","chat","run","2"]
 expected = dict(threadId="thread", model=expected_model,
                 input=[dict(type="text", text="context"), dict(type="text", text="message")])
 if actual_effort:
@@ -212,6 +221,43 @@ if case == "unknown_rpc":
 if case == "other_turn":
     rows[0]["params"]["turn"]["id"]="foreign"
 send(rows[0])
+
+
+def approve(rid, method, **fields):
+    send(dict(id=rid, method=method, params=dict(threadId="thread", turnId="turn", itemId="edit", **fields)))
+    r = json.loads(input())
+    assert r["id"] == rid, r
+    send(dict(method="serverRequest/resolved", params=dict(threadId="thread", requestId=rid)))
+    return r["result"]
+
+
+if project:
+    amendment = ["npm", "test"]
+    network = dict(host="lab.test", protocol="https")
+    run = "item/commandExecution/requestApproval"
+    assert approve(1, run, command="npm test", cwd="/other", reason="It needs the network.", proposedExecpolicyAmendment=amendment) == \
+        dict(decision=dict(acceptWithExecpolicyAmendment=dict(execpolicy_amendment=amendment)))
+    assert approve(2, run, command="curl", networkApprovalContext=network, proposedExecpolicyAmendment=amendment,
+                   availableDecisions=["accept", "decline"]) == dict(decision="accept")
+    send(dict(method="item/started", params=dict(threadId="thread", turnId="turn", item=dict(type="fileChange", id="edit", status="inProgress", changes=[dict(path="/a.go", diff="+b")]))))
+    assert approve(3, "item/fileChange/requestApproval") == dict(decision="acceptForSession")
+    wanted = dict(network=dict(enabled=True))
+    assert approve(4, "item/permissions/requestApproval", permissions=wanted) == dict(permissions=wanted, scope="turn")
+    assert approve(5, "item/permissions/requestApproval", permissions=wanted) == dict(permissions={}, scope="turn")
+    form = dict(type="object", properties={})
+    assert approve(6, "mcpServer/elicitation/request", serverName="lab", message="Delete it?", requestedSchema=form)["action"] == "accept"
+    form["properties"]["name"] = dict(type="string")
+    assert approve(7, "mcpServer/elicitation/request", serverName="lab", message="Who?", requestedSchema=form)["action"] == "decline"
+if case.startswith("add"):
+    steer = receive("turn/steer")
+    assert steer["params"] == dict(threadId="thread", expectedTurnId="turn", clientUserMessageId="id", input=[dict(type="text", text="more")])
+    if case == "add_refused":
+        send(dict(id=steer["id"], error=dict(code=-32600, message="no active turn to steer")))
+    else:
+        send(dict(id=steer["id"], result=dict(turnId="turn")))
+    if case == "add":
+        for method in ("item/started", "item/completed"):
+            send(dict(method=method, params=dict(threadId="thread", turnId="turn", item=dict(type="userMessage", id="u", clientId="id", content=[]))))
 if case in ("stop","race","hang"):
     send(question)
     stop=receive("turn/interrupt")

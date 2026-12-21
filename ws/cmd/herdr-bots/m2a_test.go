@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"herdr-tools/ws/internal/agent"
 	"herdr-tools/ws/internal/automation"
 	"herdr-tools/ws/internal/bot"
 	"herdr-tools/ws/internal/botjournal"
@@ -561,6 +562,15 @@ func chats(c command, b bot.Bot) {
 	}
 	testutil.WriteFile(c.T, filepath.Join(b.State, "journal/2026-12-12.jsonl"), log)
 	expected := decode[map[string]any](c.T, c.fixture("chats"))
+	// The saved state lists every chat, also those whose journal files are gone.
+	saved := botjournal.Snapshot{Conversations: map[string]botjournal.Conversation{"auto": {Dedicated: true}}}
+	for _, row := range decode[botjournal.Chats](c.T, c.fixture("chats")).Conversations {
+		if row.Main {
+			saved.MainConversation = row.ID
+		}
+		saved.Conversations[row.ID] = botjournal.Conversation{Title: row.Title, Profile: agent.Profile{Agent: row.Agent}, LastActivityAt: row.At}
+	}
+	c.state("bots/"+b.ID+"/state.json", encode(c.T, saved))
 	expected["sessions"] = []botjournal.Session{{Session: events[0].Session, At: events[0].At}}
 	c.equal(c.ok("chats", "-json", "-all"), encode(c.T, expected))
 	c.equal(c.ok("chats", "show", "-json", "-run", detail.Run.ID), c.fixture("chats-show"))
@@ -744,7 +754,7 @@ exec /bin/sh "$@"`)
 }
 
 func empty(c command, b bot.Bot) {
-	c.equal(c.ok("chats", "-bot", b.Slug, "-all", "-json"), `{"sessions":[],"runs":[]}`)
+	c.equal(c.ok("chats", "-bot", b.Slug, "-all", "-json"), `{"conversations":[],"sessions":[],"runs":[]}`)
 	c.equal(c.ok("automations", "list", "-json", "-bot", b.Slug), "[]")
 	c.equal(c.ok("inbox", "-json"), "[]")
 	for _, args := range [][]string{{"inbox"}, {"chats", "-bot", b.Slug}, {"automations", "list", "-bot", b.Slug}} {

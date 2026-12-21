@@ -9,7 +9,9 @@ args = sys.argv[1:]
 stream = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
 assert args[:6] == stream, args
 inspect = "--safe-mode" in args
-assert os.environ["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"] == os.environ["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] == "1"
+project = case == "permissions"
+assert os.environ["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"] == "1"
+assert os.environ.get("CLAUDE_CODE_DISABLE_AUTO_MEMORY") == (None if project else "1")
 
 
 def flag(name):
@@ -37,7 +39,9 @@ if inspect:
     assert "--no-session-persistence" in args and "--strict-mcp-config" in args and "HERDR_RUN_ID" not in os.environ
     Path("inspected").write_text("yes")
 else:
-    assert os.environ["HERDR_RUN_ID"] == "run" and flag("--permission-mode") == "bypassPermissions"
+    assert os.environ.get("HERDR_RUN_ID") == (None if project else "run")
+    assert os.environ.get("HERDR_BOT_BG") == ("chat" if project else None)
+    assert flag("--permission-mode") == (None if project else "bypassPermissions")
     assert flag("--permission-prompt-tool") == "stdio" and "--include-partial-messages" in args
     # A resumed session would keep its old model without both flags.
     assert flag("--model") == "claude-lab-1" and flag("--effort") == "high"
@@ -79,8 +83,8 @@ def use(uid, name, output, error=False, result=None, **given):
           tool_use_result=result or "text")
 
 
-def result(text="", subtype="success", error=False, **fields):
-    frame("result", subtype=subtype, is_error=error, result=text, user_message_uuids=[uid], **fields)
+def result(text="", subtype="success", error=False, ids=None, **fields):
+    frame("result", subtype=subtype, is_error=error, result=text, user_message_uuids=ids or [uid], **fields)
 
 
 def ask(rid, **request):
@@ -113,6 +117,49 @@ if case == "question":
     assert ask("r4", subtype="elicitation", mode="url", mcp_server_name="lab", message="Open it")["response"] == dict(action="cancel")
     assert ask("r5", subtype="hook_callback")["subtype"] == "error"
     result("NO_REPLY")
+if case == "permissions":
+    rule = dict(type="addRules", rules=[dict(toolName="Bash", ruleContent="npm test:*")], behavior="allow", destination="localSettings")
+    edits = dict(type="setMode", mode="acceptEdits", destination="session")
+    given = dict(command="npm test")
+    r = ask("r1", subtype="can_use_tool", tool_name="Bash", input=given, permission_suggestions=[rule])
+    assert r["response"] == dict(behavior="allow", updatedInput=given, updatedPermissions=[rule]), r
+    given = dict(file_path="/a.go", old_string="a\nb\n", new_string="c")
+    r = ask("r2", subtype="can_use_tool", tool_name="Edit", input=given, permission_suggestions=[edits])
+    assert r["response"] == dict(behavior="allow", updatedInput=given, updatedPermissions=[edits]), r
+    r = ask("r3", subtype="can_use_tool", tool_name="Edit", input=given, permission_suggestions=[edits, dict(type="future")])
+    assert r["response"] == dict(behavior="allow", updatedInput=given), r
+    result("Done")
+if case.startswith("add"):
+    use("t1", "Bash", "done", command="make test")
+    more = receive()
+    assert more["type"] == "user" and more["priority"] == "next" and more["message"]["content"] == [dict(type="text", text="more")], more
+    new = more["uuid"]
+    frame("command_lifecycle", command_uuid=new, state="queued")
+    if case == "add_step":
+        frame("command_lifecycle", command_uuid=new, state="started")
+        stream_text("m1", 0, "Both")
+        result("Both", ids=[uid, new])
+    if case == "add_answer":
+        # The message came during the final answer, so it gets a second one.
+        stream_text("m1", 0, "First")
+        result("First")
+        frame("command_lifecycle", command_uuid=new, state="started")
+        stream_text("m2", 0, "Second")
+        result("Second", ids=[new])
+    if case == "add_failed":
+        frame("assistant", error="unknown", message=dict(id="e", content=[dict(type="text", text="Broken")]))
+        result("Broken", error=True)
+        # A CLI that goes on with the message must not get that far.
+        import time
+        time.sleep(3)
+        Path("went on").touch()
+    if case == "add_stop":
+        r = receive()
+        assert r["request"] == dict(subtype="cancel_async_message", message_uuid=new), r
+        send(type="control_response", response=dict(subtype="success", request_id=r["request_id"], response=dict(cancelled=True)))
+        r = receive()
+        assert r["request"]["subtype"] == "interrupt", r
+        result(subtype="error_during_execution", error=True)
 if case == "stop":
     send(type="control_request", request_id="r1", request=dict(subtype="can_use_tool", tool_name="AskUserQuestion", input=dict(questions=[dict(question="?")])))
     r = receive()

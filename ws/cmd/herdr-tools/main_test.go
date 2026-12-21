@@ -66,6 +66,11 @@ func TestUsageErrorsExitTwo(t *testing.T) {
 		{"unlock", "id_rsa"},
 		{"unlock", "-serve"},
 		{"unlock", "/a", "/b"},
+		{"login"},
+		{"login", "vps", "box"},
+		{"login", "-check", "-key", "/k", "vps"},
+		{"login", "-key", "id_rsa", "vps"},
+		{"login", "-keychain", "vps"},
 		{"doctor", "-on", ""},
 		{"lsp"},
 		{"lsp", "nope"},
@@ -80,6 +85,14 @@ func TestUsageErrorsExitTwo(t *testing.T) {
 		{"diagram", "-png", "-out", "/tmp/x.png", "-px", "1x1", "-max", "9", "a"},
 		{"diagram", "-png", "-out", "/tmp/x.png", "-px", "big", "a"},
 		{"diagram", "-png", "-out", "/tmp/x.png", "-max", "9", "-region", "1,2", "a"},
+		{"update"},
+		{"update", "vps"},
+		{"update", "-on", "vps"},
+		{"update", "-on", "vps", "-check", "-step", "mods"},
+		{"update", "-check"},
+		{"update", "-agents", "-on", "vps"},
+		{"update", "-agent", "codex", "-agents"},
+		{"update", "-agent", "gemini"},
 	} {
 		if code, _, _ := cliRun(t, args...); code != 2 {
 			t.Errorf("%v exited %d, want 2", args, code)
@@ -214,9 +227,9 @@ func TestFsWriteWaitsForAnotherFsWrite(t *testing.T) {
 	}
 }
 
-// The test binary is herdr-tools for the runs that start themselves (unlock -serve).
+// The test binary is herdr-tools for the runs that start themselves (unlock -serve, login -serve).
 func TestMain(m *testing.M) {
-	if len(os.Args) > 1 && os.Args[1] == "unlock" {
+	if len(os.Args) > 1 && (os.Args[1] == "unlock" || os.Args[1] == "login") {
 		main()
 	}
 	os.Exit(m.Run())
@@ -265,6 +278,50 @@ func TestUnlockOnTakesThePassphraseOnceAndGivesItToTheMachineOnStdin(t *testing.
 	}
 	args, _ := os.ReadFile(filepath.Join(dir, "args"))
 	if strings.Contains(string(args), "secret") || !strings.HasPrefix(string(args), "exec\n-i\n--on\nvps\n") || !strings.Contains(string(args), "versions/1.2.3\nvps\nunlock\n/home/me/.ssh/id_rsa\n") {
+		t.Fatalf("args: %q", args)
+	}
+}
+
+func TestLoginGivesThePasswordToHcInATerminalAndInNoArgument(t *testing.T) {
+	dir := t.TempDir()
+	hc := `#!/bin/sh
+cd '` + dir + `'
+echo "$@" >> args
+if [ "$1" = connect ]; then
+  cat > /dev/null
+  echo '{"jsonrpc":"2.0","id":1,"result":{"name":"vps","target":"me@vps","state":"connected"}}'
+  exit
+fi
+[ -t 0 ] || { echo 'logging in needs a terminal' >&2; exit 2; }
+stty -echo
+printf "me@vps's password: " > /dev/tty
+read -r word < /dev/tty
+[ "$word" = 'secret $x' ] || exit 1
+`
+	if err := os.WriteFile(filepath.Join(dir, "hc"), []byte(hc), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(os.Args[0], "login", "vps")
+	cmd.Env = append(os.Environ(), "PATH="+dir+":/usr/bin:/bin", "HOME="+dir)
+	out, err := cmd.Output()
+	var offer struct {
+		Port  int
+		Token string
+	}
+	if err != nil || json.Unmarshal(out, &offer) != nil || offer.Token == "" {
+		t.Fatalf("%v: %q", err, out)
+	}
+	conn, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", offer.Port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = fmt.Fprintf(conn, "%s\nsecret $x\n", offer.Token)
+	_ = conn.SetReadDeadline(time.Now().Add(20 * time.Second))
+	reply, err := io.ReadAll(conn)
+	if err != nil || strings.TrimSpace(string(reply)) != `{"ok":true}` {
+		t.Fatalf("%v: %q", err, reply)
+	}
+	if args, _ := os.ReadFile(filepath.Join(dir, "args")); string(args) != "machine login vps\nconnect\n" {
 		t.Fatalf("args: %q", args)
 	}
 }

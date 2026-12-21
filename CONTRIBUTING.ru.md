@@ -33,10 +33,12 @@ shared/                 модули нескольких модов; копии
   release.js            релиз, который моды ставят: версия, адрес на GitHub, SHA-256 его SHA256SUMS (пишет make release)
   bootstrap.js          скрипт установки релиза: моды запускают его, make install — тоже
 upstream/               снимки встроенных модов, от которых отошли форки
-ws/                     Go: CLI ws, herdr-agents, herdr-bots, herdr-tools (установщик), herdr-git (bin/git на macOS)   ws/README.ru.md
+ws/                     Go: CLI ws, herdr-agents, herdr-bots, herdr-tools (установщик), herdr-git (bin/git на macOS),
+                        herdr-pack (архивы релиза, в релиз не входит)        ws/README.ru.md
 lspd/                   демон языковых серверов и его пакеты (packages/)     lspd/README.ru.md
 tools/                  dist.mjs (сборка), release.mjs (закрепление и публикация), bootstrap.mjs (установка dist/),
-                        vendor.mjs (клоны), sync-shared.mjs, deps.json (rg, Node, git для macOS с SHA-256)
+                        vendor.mjs (клоны), sync-shared.mjs, deps.json (rg, Node, git для macOS с SHA-256),
+                        ci.mjs (make ci), measure-remote.mjs (make measure-remote)
 ```
 
 Общий модуль правят в `shared/`, затем `make sync-shared`. Копия в `mods/` начинается строкой
@@ -52,22 +54,29 @@ make ci-linux        # то же в контейнере Ubuntu: находит 
 make check-bots      # интеграционные тесты ботов со своим ядром hc, временным HOME и подставными агентами
 make check-chat      # macOS: чат ботов с настоящими программами Codex и Claude Code и локальным сервером модели
 make eval-bots       # проверка промптов памяти с настоящим Codex по умолчанию или make eval-bots AGENT=claude
-make install         # релиз для этого компьютера в dist/ и его установка тем же скриптом, что у модов
+make install         # релиз для этого компьютера и машин из hc machine ls в dist/ и его установка здесь тем же скриптом, что у модов
 make herdr           # моды и layout этой копии в домашнюю папку Herdr, поверх прежних (разработка)
-make check           # lint, test, install, herdr, check-upstream, herdr-app check каждого мода, herdr-tools doctor
+make herdr-check     # herdr-app check каждого мода в домашней папке Herdr
+make check           # lint, test, install, herdr, check-upstream, herdr-check, herdr-tools doctor
 make dist            # релизы для darwin и linux, arm64 и amd64
 make check-linux     # релизы Linux в контейнерах docker: удалённая установка, CLI, Node, языковые серверы
 make check-upstream  # код 1, если Herdr поменял встроенные моды, от которых сделаны клоны
 make sync-upstream   # после обновления Herdr: клоны заново, форки — трёхсторонним слиянием
+make measure-remote M=box [R=/path/to/repo]   # во что машина из hc machine ls обходится модам
+make uninstall       # herdr-tools uninstall
 ```
+
+`make install` и `make check` останавливаются, если машина из `hc machine ls` не подключена: у неё нельзя
+спросить платформу. Подключите её или выполните `make dist` и `node tools/bootstrap.mjs dist`.
 
 На GitHub ничего не запускается: все проверки локальные. В Claude Code `/prepare-commit` поднимает версию,
 пишет журнал изменений, собирает релиз и запускает все проверки; коммит остаётся за вами.
 
 Запускайте `make lint` до `make test`. Исправление или изменение поведения приходит с тестом, который его показывает.
 
-Обе цели для ботов запускайте отдельно из корня репозитория. Для `make check-bots` нужны Python 3.9+
-и `hc` (проверено с 0.1.23). После изменения промпта или модели уборки памяти выполните `make eval-bots`,
+Цели для ботов запускайте отдельно из корня репозитория. Для `make check-bots` нужны Python 3.9+
+и `hc` (проверено с 0.1.23). Для `make check-chat` нужно то же на macOS и установленные `codex` и `claude`.
+После изменения промпта или модели уборки памяти выполните `make eval-bots`,
 войдя в аккаунт выбранного агента. Оба прохода работают на тестовых копиях, используют настоящие инструменты
 и расходуют лимиты плана. Тест печатает путь к папке с diff. Просмотрите оба прохода.
 
@@ -127,6 +136,6 @@ CLI с другим API, ставит релиз, который называе�
 `make release` и `make publish` отказывают, если в `CHANGELOG.md` нет раздела для `VERSION`; релиз на GitHub
 берёт описание из этого раздела. `make publish` отказывает и тогда, когда `release.js` не называет текущий
 `dist/`, есть незакоммиченное или коммит не запушен. `make install` и `make check` пересобирают `dist/` только
-для этого компьютера: после них снова `make release` (сборка воспроизводима, `release.js` не изменится).
+для этого компьютера и машин из `hc machine ls`: после них снова `make release` (сборка воспроизводима, `release.js` не изменится).
 Галерея Herdr находит репозиторий по теме `herdr-layout`
 (`gh repo edit antaresgdf/herdr-tools --add-topic herdr-layout`) и показывает его в течение часа.

@@ -26,13 +26,18 @@ export function openUnlock({ machine, key, again = null }) {
 
 // unlock gives the passphrase to herdr-tools here; rejects with why the key stays locked.
 /** @param {string} machine @param {string} key @param {string} passphrase */
-export async function unlock(machine, key, passphrase) {
-  const r = await tool("herdr-tools", ["unlock", "-on", machine, ...(key ? [key] : [])], { on: null, timeout: 20_000 });
+export const unlock = (machine, key, passphrase) => handOver(["unlock", "-on", machine, ...(key ? [key] : [])], passphrase);
+
+// handOver runs a herdr-tools command that takes a secret through one connection here, gives it
+// the secret and waits for the end; rejects with what failed.
+/** @param {string[]} args @param {string} secret */
+export async function handOver(args, secret) {
+  const r = await tool("herdr-tools", args, { on: null, timeout: 20_000 });
   if (r.code !== 0) throw new Error(lastLine(r).replace(/^herdr-tools: /, ""));
   const { port, token } = JSON.parse(r.stdout);
   const socket = await connect("127.0.0.1", port);
   try {
-    await socket.write(`${token}\n${passphrase}\n`);
+    await socket.write(`${token}\n${secret}\n`);
     let answer = ""; // UTF-8 bytes as %XX: Herdr's JavaScript has no TextDecoder
     for (let bytes = await socket.read(); bytes; bytes = await socket.read()) {
       for (const b of bytes) answer += `%${b.toString(16).padStart(2, "0")}`;

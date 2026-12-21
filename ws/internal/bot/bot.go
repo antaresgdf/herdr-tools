@@ -31,6 +31,10 @@ type Info struct {
 	Paused   bool          `json:"paused"`
 	Setup    string        `json:"setup"`
 	Template string        `json:"template,omitempty"`
+	// Project is the folder of a person's own chats. Such a bot has no memory,
+	// automations, items or Telegram, and its home only keeps the chats' state.
+	Project     string      `json:"project,omitempty"`
+	Permissions Permissions `json:"permissions,omitempty"`
 }
 
 type Tidy struct {
@@ -61,18 +65,18 @@ type Trust struct {
 	At   time.Time `json:"at"`
 }
 
-var ErrTrust = errors.New("confirm trust for this bot home before starting")
+var ErrTrust = errors.New("confirm trust for this folder before starting")
 
 func (b Bot) Trusted() bool {
 	if b.Trust.Bot != b.ID || b.Trust.At.IsZero() {
 		return false
 	}
-	path, err := pathx.Canonical(b.Home)
+	path, err := pathx.Canonical(b.Dir())
 	return err == nil && b.Trust.Home == path
 }
 
 func (b *Bot) grant() error {
-	path, err := pathx.Canonical(b.Home)
+	path, err := pathx.Canonical(b.Dir())
 	if err != nil {
 		return err
 	}
@@ -182,8 +186,12 @@ func Create(ctx context.Context, root, slug, purpose string, c Change, t Templat
 	if err := b.check(true); err != nil {
 		return Bot{}, ArgumentError(err.Error())
 	}
-	b.Home = filepath.Join(root, "bots", slug)
-	b.State = filepath.Join(root, "state/bots", slug+".new")
+	return b.create(ctx, root, purpose, t, consent)
+}
+
+func (b Bot) create(ctx context.Context, root, purpose string, t Template, consent Consent) (Bot, error) {
+	b.Home = filepath.Join(root, "bots", b.Slug)
+	b.State = filepath.Join(root, "state/bots", b.Slug+".new")
 	if err := os.MkdirAll(filepath.Dir(b.Home), 0o700); err != nil {
 		return Bot{}, err
 	}
@@ -221,7 +229,7 @@ func Create(ctx context.Context, root, slug, purpose string, c Change, t Templat
 	if err == nil {
 		err = b.init(ctx, root, purpose, t)
 	}
-	if err == nil {
+	if err == nil && b.Project == "" {
 		_, err = bothist.Record(ctx, b.Paths, bothist.Source{Author: "owner"})
 	}
 	state := filepath.Join(root, "state/bots", b.ID)
@@ -248,6 +256,9 @@ func (b Bot) init(ctx context.Context, root, purpose string, t Template) error {
 		return err
 	}
 	defer lock.Close()
+	if b.Project != "" {
+		return errors.Join(b.WriteJSON("automations.json", json.RawMessage("[]")), b.save())
+	}
 	if err := b.memory(); err != nil {
 		return err
 	}

@@ -49,6 +49,7 @@ type Gate struct {
 	Segment                                      string
 	Now, OpeningAt, LastAlert                    time.Time
 	LastSlot                                     time.Time
+	PausedAt                                     time.Time // the last stop or failure the owner has not answered
 	Rule                                         *automation.Rule
 	Profile                                      agent.Profile
 	Paused, Ready, OtherAgent, Introduced, Trial bool
@@ -56,6 +57,7 @@ type Gate struct {
 	WorkerBound, ItemWorking                     bool
 	NewMessage, NewerSchedule                    bool
 	Lost                                         bool // the agent cannot open the conversation's session
+	Reserved                                     bool // the turn already has its place, so the order no longer matters
 	Active                                       int
 	History                                      []Run
 	Limits                                       map[string]Limit // nil without a provider
@@ -119,10 +121,33 @@ func (r Run) ExitReason(t hcx.Terminal) string {
 	return "exited"
 }
 
-// Held keeps window messages until the owner continues a lost session or picks
-// another agent. Other channels have nobody at the window and get the error.
-func (r Run) Held(lost bool) bool {
-	return lost && r.Via == "panel" && r.Editable() && !r.Fresh
+// Hold returns the pause while it still has a message queued before it. An empty
+// queue has nothing to protect, so later requests run as usual.
+func Hold(runs []Run, conversation string, pausedAt time.Time) time.Time {
+	if !pausedAt.IsZero() && slices.ContainsFunc(runs, func(r Run) bool {
+		return r.Conversation == conversation && r.Status == "queued" && r.RunsIn != "worker" && !r.CreatedAt.After(pausedAt)
+	}) {
+		return pausedAt
+	}
+	return time.Time{}
+}
+
+// Held keeps the whole queue after a stop or failure until the owner resumes it
+// or writes in the window. A lost session also keeps window messages until the
+// owner continues it or picks another agent: other channels get its error.
+func (r Run) Held(lost bool, hold time.Time) bool {
+	if r.Fresh || r.Status == "running" {
+		return false
+	}
+	window := r.Via == "panel"
+	return lost && window && r.Editable() || !hold.IsZero() && !(window && r.CreatedAt.After(hold))
+}
+
+// Position is the place in the queue. The owner can change it.
+func (r Run) Position() time.Time { return cmp.Or(r.QueueAt, r.CreatedAt) }
+
+func (r Run) compare(other Run) int {
+	return cmp.Or(r.Position().Compare(other.Position()), cmp.Compare(r.ID, other.ID))
 }
 
 // A request to continue from the journal goes before the messages it held.
@@ -130,7 +155,7 @@ func (r Run) before(other Run) bool {
 	if r.Fresh != other.Fresh {
 		return r.Fresh
 	}
-	return r.CreatedAt.Before(other.CreatedAt) || r.CreatedAt.Equal(other.CreatedAt) && r.ID < other.ID
+	return r.compare(other) < 0
 }
 
 // Admit is repeated with fresh inputs before sending. Counts exclude this reservation.
@@ -152,7 +177,8 @@ func (r Run) Admit(g Gate) Decision {
 		return skip(reason)
 	}
 	if chat {
-		if !g.Trusted || r.Conversation == "" || g.Segment == "" || r.Held(g.Lost) {
+		hold := Hold(g.History, r.Conversation, g.PausedAt)
+		if !g.Trusted || r.Conversation == "" || g.Segment == "" || r.Held(g.Lost, hold) {
 			return r.do()
 		}
 		if continuing && (r.Segment != g.Segment || r.Interruption.Session != g.Session) {
@@ -165,14 +191,14 @@ func (r Run) Admit(g Gate) Decision {
 			if r.StartJob() && p.Source == "owner" {
 				return skip("superseded")
 			}
-			if p.Held(g.Lost) {
+			if p.Held(g.Lost, hold) {
 				continue
 			}
 			// A once-only rule waiting for readiness cannot hold up the introduction.
 			if p.QueuedOnce() && (g.Paused || !g.Ready) {
 				continue
 			}
-			if p.Status == "running" || p.Due(g.Now) && p.before(r) {
+			if p.Status == "running" || !g.Reserved && p.Due(g.Now) && p.before(r) {
 				g.Busy = true
 			}
 		}

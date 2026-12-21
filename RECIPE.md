@@ -15,7 +15,9 @@ and its own space with an agent in it.
 - **Sidebar, left, 268px** (`sheet-side-ws`, a fork of Herdr's `sheet-side`):
   the top bar (46px), then Spaces grouped by ws project, each project's tasks
   under it with a branch mark, and Agents below; under them a 60px strip of
-  plan limits (`herdr-agents`, view `usage`) and the 32px footer.
+  plan limits (`herdr-agents`, view `usage`) and the 32px footer. A machine
+  from `hc machine ls` shows **Log in** when it needs a login and **Update**
+  when it is behind this computer.
 - **Tab row, 46px** with space tabs (`sheet-tabs-ws`, a fork of `sheet-tabs`),
   a separate group of bot tabs, then **Files**, **Repos** and **Bots**.
 - **The sheet** shows the active space tab's panes or a bot terminal or file.
@@ -67,9 +69,10 @@ and its own space with an agent in it.
   `// Generated from shared/…`.
 - The mods run the herdr-tools release (`ws`, `herdr-agents`, `herdr-bots`,
   `herdr-tools`, `rg`, the language-server daemon on Node), `git`, `sh`, `hc`,
-  `open` or `xdg-open`. `herdr-agents` reads the Claude Code and Codex sign-ins
-  to ask `api.anthropic.com` and `chatgpt.com` for plan limits, and model prices
-  from `raw.githubusercontent.com`.
+  `open` or `xdg-open`. `herdr-agents` reads the Claude Code, Codex and OpenCode
+  sign-ins to ask `api.anthropic.com`, `chatgpt.com`, `opencode.ai`, `api.z.ai`
+  and `open.bigmodel.cn` for plan limits, and model prices from
+  `raw.githubusercontent.com`.
 - [keys.json](keys.json) holds [editor keys](docs/code.md#keys-in-the-editor)
   (`mod:code`), three global keys (⇧⌘E, ⇧⌘F, ⇧⌘M) and the [layout keys](docs/bots.md#home-chat-and-tabs)
   (`layout:herdr-ws`) for ⌘W, ⌘T, ⌘N, ⌃Tab, ⌃⇧Tab, ⇧⌘[ / ⇧⌘], ⌥⌘[ / ⌥⌘],

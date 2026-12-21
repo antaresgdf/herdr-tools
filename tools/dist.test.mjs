@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { arMember, buildGo, currentPlatform, herdrVersions, keptGit, npmArch, packageEntry, PLATFORMS } from "./dist.mjs";
+import { arMember, buildGo, currentPlatform, herdrVersions, keptGit, machinePlatforms, npmArch, packageEntry, platformOf, PLATFORMS } from "./dist.mjs";
 import { API } from "../shared/tools.js";
 
 test("the release builds herdr-bots with the mods' API and the release version", (t) => {
@@ -13,7 +13,7 @@ test("the release builds herdr-bots with the mods' API and the release version",
   buildGo("9.8.7", currentPlatform(), bin);
   const info = execFileSync(join(bin, "herdr-bots"), ["version"], { encoding: "utf8", env: { HOME: bin } });
   assert.deepEqual(JSON.parse(info), { version: "9.8.7", api: API });
-  assert.equal(API, 13);
+  assert.equal(API, 17);
 });
 
 test("the macOS git keeps git's programs and drops Git Credential Manager", () => {
@@ -119,4 +119,18 @@ test("arMember finds a member of an ar archive, as a .deb is", () => {
   assert.equal(found.data.toString(), "payload");
   assert.throws(() => arMember(ar, "nope"), /no nope/);
   assert.throws(() => arMember(Buffer.from("not ar"), "x"), /not an ar archive/);
+});
+
+test("make install builds this computer's platform and those of the machines of hc machine ls", () => {
+  const here = { os: "darwin", arch: "arm64" };
+  const unames = { box: "Linux x86_64\n", pi: "Linux aarch64\n", twin: "Linux x86_64\n", mac: "Darwin arm64\n" };
+  const asked = [];
+  const uname = (name) => { asked.push(name); return unames[name]; };
+  const machines = ["box", "pi", "twin", "mac"].map((name) => ({ name, state: "connected" }));
+  assert.deepEqual(machinePlatforms(here, [...machines, { name: "tmp", state: "asleep", temporary: true }], uname),
+    [here, { os: "linux", arch: "amd64" }, { os: "linux", arch: "arm64" }]);
+  assert.deepEqual(asked, ["box", "pi", "twin", "mac"], "a temporary machine is not asked");
+  assert.throws(() => machinePlatforms(here, [{ name: "box", state: "needs_login" }], uname),
+    /box is needs login: connect it, or build every platform with make dist/);
+  assert.throws(() => platformOf("FreeBSD amd64"), /not built for FreeBSD amd64/);
 });

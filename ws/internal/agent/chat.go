@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -18,8 +19,11 @@ type Launch struct {
 	Attempt                      int
 	Profile                      Profile
 	Resume                       SessionRef
-	NativeTurn                   string // expected last turn on resume
+	NativeTurn                   string   // expected last turn on resume
+	Added                        []string // messages handed to that turn, for its history
 	HistoryOnly                  bool
+	Project                      bool // a person's own chat in a folder, not a bot's
+	Ask                          bool // leave permissions to the agent's settings and ask the owner
 	// Register the group before opening or resuming a session.
 	OnStart func(pid int) error
 	// Only a verified limit for this turn supplies a reset time.
@@ -51,12 +55,18 @@ type Diagnosis struct {
 
 func (d *Diagnosis) Error() string { return d.Message }
 
+// ErrNotTaken means that the agent refused a message for the running turn.
+var ErrNotTaken = errors.New("the agent did not take the message")
+
 // Send reports the write. Only Accepted confirms receipt.
+// Add hands a message to the running turn. Only Added confirms that the agent
+// has it. A turn that ends without Added never saw the message.
 // Wait observes the leader independently of EOF and the turn result.
 type Process interface {
 	Events() <-chan ChatEvent
 	History(context.Context, SessionRef, string, string) (HistoryPage, error)
 	Send(Input) error
+	Add(ctx context.Context, id string, input Input) error
 	Answer(questionID string, answers map[string][]string) error
 	Interrupt(nativeTurn string) error
 	CloseInput() error
@@ -83,6 +93,7 @@ type HistoryPage struct {
 
 type HistoryTurn struct {
 	NativeTurn, Status string
+	Added              []string // messages that joined the turn while it ran
 	Items              []ChatEvent
 	Result             ChatEvent
 }
@@ -94,6 +105,7 @@ const (
 	Session        EventKind = "session"
 	Accepted       EventKind = "accepted"
 	Rejected       EventKind = "rejected"
+	Added          EventKind = "added" // ItemID is the ID given to Add
 	TextDelta      EventKind = "textDelta"
 	TextComplete   EventKind = "textComplete"
 	ToolStart      EventKind = "toolStart"
@@ -128,6 +140,7 @@ type QuestionField struct {
 	ID          string           `json:"id"`
 	Header      string           `json:"header"`
 	Question    string           `json:"question"`
+	Detail      string           `json:"-"` // what a permission is for: a command, a diff or a plan
 	IsOther     bool             `json:"isOther"`
 	IsSecret    bool             `json:"isSecret"`
 	MultiSelect bool             `json:"multiSelect"`

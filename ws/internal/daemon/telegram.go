@@ -229,7 +229,11 @@ func (p *batch) receive(ctx context.Context, u telegram.Update) error {
 	r.Delivery = d
 	created, err := botrun.Create(ctx, p.Bot, r)
 	if created {
-		p.respond("", m.ID, "")
+		problem := ""
+		if c := p.s.Conversations[conversation]; !botrun.Hold(p.runs, c.ID, c.PausedAt).IsZero() {
+			problem = "Message queued. This chat's queue is paused. Resume it in Herdr."
+		}
+		p.respond("", m.ID, problem)
 	}
 	return err
 }

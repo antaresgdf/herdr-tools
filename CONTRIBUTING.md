@@ -31,10 +31,12 @@ shared/                 modules several mods use; tools/sync-shared.mjs writes t
   release.js            the release the mods install: version, GitHub address, SHA-256 of its SHA256SUMS (written by make release)
   bootstrap.js          the release install script: the mods run it, and so does make install
 upstream/               snapshots of the shipped mods the forks branched from
-ws/                     Go: ws, herdr-agents, herdr-bots, herdr-tools (installer), herdr-git (bin/git on macOS)   ws/README.md
+ws/                     Go: ws, herdr-agents, herdr-bots, herdr-tools (installer), herdr-git (bin/git on macOS),
+                        herdr-pack (the release archives, not in a release)                          ws/README.md
 lspd/                   language-server daemon and its packages (packages/)                          lspd/README.md
 tools/                  dist.mjs (build), release.mjs (pin and publish), bootstrap.mjs (install dist/),
-                        vendor.mjs (clones), sync-shared.mjs, deps.json (rg, Node, macOS git with SHA-256)
+                        vendor.mjs (clones), sync-shared.mjs, deps.json (rg, Node, macOS git with SHA-256),
+                        ci.mjs (make ci), measure-remote.mjs (make measure-remote)
 ```
 
 Edit a shared module in `shared/`, then run `make sync-shared`. A copy in `mods/` starts with the line
@@ -50,24 +52,31 @@ make ci-linux        # the same in an Ubuntu container, which also finds what di
 make check-bots      # bot integration tests with a private hc core, temporary HOME and fake agents
 make check-chat      # macOS: bot chat with the real Codex and Claude Code programs and a local model server
 make eval-bots       # live memory prompt checks with Codex by default, or make eval-bots AGENT=claude
-make install         # this computer's release into dist/ and its install by the same script the mods use
+make install         # the release for this computer and the machines of hc machine ls into dist/, installed here by the same script the mods use
 make herdr           # this checkout's mods and layout into Herdr's home, over the old ones (development)
-make check           # lint, test, install, herdr, check-upstream, herdr-app check of each mod, herdr-tools doctor
+make herdr-check     # herdr-app check of each mod in Herdr's home
+make check           # lint, test, install, herdr, check-upstream, herdr-check, herdr-tools doctor
 make dist            # releases for darwin and linux, arm64 and amd64
 make check-linux     # Linux releases in docker containers: remote install, CLIs, Node, language servers
 make check-upstream  # exit 1 when Herdr changed the shipped mods the clones are made from
 make sync-upstream   # after a Herdr update: clones again, forks by three-way merge
+make measure-remote M=box [R=/path/to/repo]   # what a machine of hc machine ls costs the mods
+make uninstall       # herdr-tools uninstall
 ```
+
+`make install` and `make check` stop when a machine of `hc machine ls` is not connected: they cannot ask it for its
+platform. Connect it, or run `make dist` and `node tools/bootstrap.mjs dist`.
 
 Nothing runs on GitHub: every check is local. In Claude Code, `/prepare-commit` raises the version, writes the
 changelog, builds the release and runs all the checks; the commit stays with you.
 
 Run `make lint` before `make test`. A fix or a change in behavior comes with a test that shows it.
 
-Run the two bot targets separately from the repository root. `make check-bots` needs Python 3.9+
-and `hc` (tested with 0.1.23). After changing a tidy-up prompt or model, run `make eval-bots` with
-the chosen agent signed in. Both passes work on test copies with real tools and count against your
-plan. The test prints the path to the diffs. Review both passes.
+Run the bot targets separately from the repository root. `make check-bots` needs Python 3.9+
+and `hc` (tested with 0.1.23). `make check-chat` needs the same on macOS, with `codex` and `claude` installed.
+After changing a tidy-up prompt or model, run `make eval-bots` with the chosen agent signed in. Both passes
+work on test copies with real tools and count against your plan. The test prints the path to the diffs.
+Review both passes.
 
 Where to look first:
 
@@ -125,6 +134,6 @@ two parts take its roles:
 `make release` and `make publish` refuse when `CHANGELOG.md` has no section for `VERSION`; the GitHub release
 takes its notes from that section. `make publish` also refuses when `release.js` does not name the current
 `dist/`, when something is uncommitted or the commit is not pushed. `make install` and `make check` rebuild
-`dist/` for this computer only: run `make release` again after them (the build is reproducible, `release.js`
-does not change). The Herdr gallery finds the repository by the `herdr-layout` topic
-(`gh repo edit antaresgdf/herdr-tools --add-topic herdr-layout`) and shows it within an hour.
+`dist/` only for this computer and the machines of `hc machine ls`: run `make release` again after them
+(the build is reproducible, `release.js` does not change). The Herdr gallery finds the repository by the
+`herdr-layout` topic (`gh repo edit antaresgdf/herdr-tools --add-topic herdr-layout`) and shows it within an hour.

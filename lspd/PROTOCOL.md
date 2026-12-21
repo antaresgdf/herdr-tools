@@ -12,10 +12,16 @@ Positions everywhere: line and character from zero, the character in UTF-16 (the
 If the daemon is not running, `ensure` starts it as a separate (detached) process and waits until it listens
 (up to 10 s). One instance per user and release: the state file `$XDG_STATE_HOME/herdr-tools/lspd-<version>.json`
 (by default `~/.local/state/herdr-tools/lspd-<version>.json`; herdr-tools sets `HERDR_TOOLS_LSPD_NAME`) with
-`{port, token, pid}`; liveness is checked by connecting. `connect` prints the running daemon's port and token
-without starting one; `serve` is the daemon itself (on another machine it runs in a terminal of hc).
+`{port, token, pid}`; liveness is checked by connecting. `connect` prints `{"running": true, "port", "token"}`
+of the running daemon, or `{"running": false}`, without starting one; `serve` is the daemon itself (on another
+machine it runs in a terminal of hc).
 `herdr-tools lsp stop` stops it, `herdr-tools lsp status` prints the servers' state as JSON. Without Node
 (the `node` package) `ensure` exits with code 3.
+
+For another machine the mod runs `herdr-tools lsp remote -on MACHINE` on this computer: it starts the daemon
+there when none runs, forwards a local port to it over hc's ssh connection and prints `{"port", "token"}` for
+that port. Code 5 — hc has no ssh connection to the machine (reached with `--via`): no language servers there;
+code 6 — the release in use here is not on the machine.
 
 The daemon listens only on `127.0.0.1`. Connection: `ws://127.0.0.1:<port>/?token=<token>`;
 without the right token — refusal (HTTP 401). The daemon exits after 10 minutes without clients.
@@ -30,7 +36,7 @@ Notification: no `id`, no answer.
 |---|---|---|---|
 | `open` | request | `{path, languageId, text}` | `{server, root}`, or `null` when the language has no server |
 | `change` | notification | `{path, text}` | — |
-| `save` | notification | `{path, text}` | — |
+| `save` | notification | `{path, text?}` | — |
 | `close` | notification | `{path}` | — |
 | `definition`, `typeDefinition`, `implementation` | request | `{path, line, character}` | `Location[]` |
 | `references` | request | `{path, line, character, includeDeclaration}` | `Location[]` |
@@ -55,6 +61,7 @@ Notification: no `id`, no answer.
   (`$/cancelRequest`); the cancelled one gets error `-32800`. A server answer with `ContentModified`
   (`-32801`) reaches the client as an error with the same code.
 - Request timeout — 15 s (error `-32803`, `RequestFailed`).
+- An unknown method — error `-32601`; wrong params — `-32602`.
 - `changes` (`rename`, `applyCodeAction`) apply in order. A path can appear several times: the edits of each
   entry refer to the text after the previous entries. Within an entry the edits refer to one text and do not
   overlap, as `TextEdit[]` in LSP. Creating, renaming and deleting files is not supported: such a server answer
@@ -68,7 +75,8 @@ Notification: no `id`, no answer.
 - `applyCodeAction` — the edits of an action from the client's last `codeActions`. An action without `edit` is
   first resolved through `codeAction/resolve` when the server supports it. Then its `edit` is taken; if the action
   has a command (or is a bare `Command`), the daemon runs `workspace/executeCommand` and appends after `edit` all
-  `workspace/applyEdit` the server sent during the command (the server gets `{applied: true}`). The mod applies
+  `workspace/applyEdit` the server sent during the command (the server gets `{applied: true}`). A command on a
+  server without `executeCommandProvider` — `-32601`. The mod applies
   the result to open editors or to disk and then sends `change`/`save` as usual. An unknown `id` — `-32602`, a
   disabled action (`disabled`) — `-32803`. A `workspace/applyEdit` outside `applyCodeAction` gets
   `{applied: false, failureReason}`.
@@ -77,11 +85,11 @@ Notification: no `id`, no answer.
 
 - `{"method": "diagnostics", "params": {"path", "items": [{range, severity, message, source?, code?}]}}` —
   to each client, on each `publishDiagnostics`. A client that connects gets all current diagnostics at once.
-  The daemon polls servers without `publishDiagnostics` itself (TypeScript 7 answers only
+  The daemon also polls servers that offer `diagnosticProvider` (TypeScript 7 answers only
   `textDocument/diagnostic`): after `open` and `change` (a 200 ms pause) and on `workspace/diagnostic/refresh`.
   The client gets the same `diagnostics` messages; a closed file of such a server gets an empty list.
-- `{"method": "status", "params": {"servers": [{name, root, state, message?}]}}` — when a server's state changes
-  and right after connecting; `state`: `starting`, `ready`, `restarting`, `failed`, `stopped`,
+- `{"method": "status", "params": {"servers": [{name, root, state, message?, package?}]}}` — when a server's state
+  changes and right after connecting, when the daemon has servers; `state`: `starting`, `ready`, `restarting`, `failed`, `stopped`,
   `missing` (the server's package is not installed; the `package` field says what to install).
 
 ## Servers
@@ -107,8 +115,10 @@ Server life cycle: `initialize` (rootUri, workspaceFolders, client capabilities 
 `formatting`, `codeAction` with `codeActionLiteralSupport` (`quickfix`, `refactor`, `refactor.extract`,
 `refactor.inline`, `refactor.rewrite`, `source`, `source.organizeImports`, `source.fixAll`),
 `isPreferredSupport`, `disabledSupport`, `dataSupport`, `resolveSupport: {properties: ["edit"]}`,
-`workspace.applyEdit`, `workspaceEdit.documentChanges` without `resourceOperations`),
-`initialized`, then the documents. Crash: restart with a pause of 1, 2, 4… up to 30 s and the documents opened
-again; five crashes in 3 minutes — `failed`. A server without open documents for 15 minutes — `shutdown` + `exit`.
+`workspace.applyEdit`, `workspaceEdit.documentChanges` without `resourceOperations`,
+`workspace.diagnostics.refreshSupport`), `initialized`, then the documents. Crash: restart with a pause of 1, 2,
+4 or 8 s (by the crashes in the last 3 minutes) and the documents opened again; five crashes in 3 minutes —
+`failed`. A server without open documents for 15 minutes — `shutdown` + `exit`.
 The server's requests to the client (`workspace/configuration`, `client/registerCapability`,
-`window/workDoneProgress/create`) get empty valid answers.
+`client/unregisterCapability`, `window/workDoneProgress/create`) get empty valid answers;
+`workspace/workspaceFolders` gets the root folder; any other request — `-32601`.

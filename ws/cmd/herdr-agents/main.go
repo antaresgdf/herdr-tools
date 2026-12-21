@@ -18,8 +18,10 @@ import (
 	"syscall"
 	"time"
 
+	"herdr-tools/ws/internal/hcx"
 	"herdr-tools/ws/internal/limits"
 	"herdr-tools/ws/internal/pricing"
+	"herdr-tools/ws/internal/sessions"
 	"herdr-tools/ws/internal/skills"
 	"herdr-tools/ws/internal/tokens"
 	"herdr-tools/ws/internal/trash"
@@ -32,6 +34,10 @@ commands:
   limits detect               which agents keep a sign-in with plan limits here (no network)
   limits -providers LIST      plan limits of those agents (claude,codex,opencode)
   tokens                      tokens used by day, model and folder (-days N, 0: all; -cost=false)
+  sessions list [-limit N]    conversations with Claude Code and Codex, newest first, where each is open,
+                              and whether the agents name theirs on the terminal (the hook)
+  sessions hook -agent KEY on|off
+                              put that hook into the agent's settings or take it away
   skills status -agents LIST  where the agents read skills and what Herdr's skills are there
   skills install -skill NAME -target ID [-force]
   skills remove -skill NAME -target ID
@@ -78,6 +84,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		cmdErr = c.limits(args[1:])
 	case "tokens":
 		cmdErr = c.tokens(args[1:])
+	case "sessions":
+		cmdErr = c.sessions(args[1:])
 	case "skills":
 		cmdErr = c.skills(args[1:])
 	case "version":
@@ -210,6 +218,58 @@ func (c *cli) tokens(args []string) error {
 	}
 	out.Rows, out.Files, out.ReadBytes = res.Rows, res.Files, res.ReadBytes
 	return c.printJSON(out)
+}
+
+func (c *cli) sessions(args []string) error {
+	if len(args) == 0 {
+		_, _ = fmt.Fprint(c.stderr, usage)
+		return errUsage
+	}
+	h, err := sessions.DefaultHomes()
+	if err != nil {
+		return err
+	}
+	switch args[0] {
+	case "list":
+		fs := c.flags("sessions list")
+		limit := fs.Int("limit", 50, "the most sessions to list")
+		if err := c.parse(fs, args[1:]); err != nil {
+			return err
+		}
+		if *limit < 1 {
+			_, _ = fmt.Fprintln(c.stderr, "herdr-agents: -limit must be positive")
+			return errUsage
+		}
+		hooks, err := h.Hooks()
+		if err != nil {
+			return err
+		}
+		list, more, problems, err := sessions.List(c.ctx, h, hcx.Client{}, *limit)
+		if err != nil {
+			return err
+		}
+		return c.printJSON(map[string]any{"sessions": list, "more": more, "problems": problems, "hooks": hooks})
+	case "hook":
+		fs := c.flags("sessions hook")
+		key := fs.String("agent", "", "claude or codex")
+		if err := fs.Parse(args[1:]); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return err
+			}
+			return errUsage
+		}
+		if fs.NArg() != 1 || fs.Arg(0) != "on" && fs.Arg(0) != "off" {
+			_, _ = fmt.Fprintln(c.stderr, "herdr-agents: sessions hook takes on or off after its flags")
+			return errUsage
+		}
+		if err := h.SetHook(c.ctx, *key, fs.Arg(0) == "on"); err != nil {
+			return err
+		}
+		return c.printJSON(map[string]bool{"ok": true})
+	default:
+		_, _ = fmt.Fprintf(c.stderr, "herdr-agents: unknown sessions command %q\n", args[0])
+		return errUsage
+	}
 }
 
 func (c *cli) skills(args []string) error {

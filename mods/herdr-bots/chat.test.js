@@ -16,7 +16,7 @@ const modules = {
   export const Textarea = { new: f.element }, Popover = { new: f.element };
   export const Scrollbar = { vertical: id => { f.bars.push(id); return f.element(); } };
   export const ScrollHandle = { new: () => ({
-    offset() { return {y:this.y ?? 100}; }, viewport_size:()=>({height:100}), content_size:()=>({height:200}), release(){}, scroll_to_item(){}
+    offset() { return {y:this.y ?? 100}; }, viewport_size:()=>({height:100}), content_size() { return {height:this.content ?? 200}; }, release(){}, scroll_to_item(){}
   }) };
   import { InputState as Base } from "${new URL("../../tools/fakes/gpui-base.mjs", import.meta.url)}";
   export class InputState extends Base {
@@ -26,15 +26,20 @@ const modules = {
   }
   export const TextareaState = InputState;`,
 };
+const ids = new WeakMap();
 fake.element = () => {
-  let id;
   const el = new Proxy({}, { get: (_, key) => (value, fn) => {
-    if (key === "id") id = value;
+    if (key === "id") ids.set(el, value);
+    const id = ids.get(el);
     if (key === "child" && typeof value === "string") fake.text.push(value);
+    if (key === "child" && fake.scrollers.includes(id)) fake.rows.push(ids.get(value));
     if (key === "when" && value) fn(el);
     if (key === "on_click") fake.clicks.set(id, value);
     if (key === "min_h" && id?.startsWith("feed-")) fake.feedMin = value;
     if (key === "overflow_y_scroll") fake.scrollers.push(id);
+    if (key === "on_size_change") fake.sizes.set(id, value);
+    if (key === "on_scroll_wheel") fake.wheels.set(id, value);
+    if (key === "on_mouse_down") fake.presses.set(id, fn);
     return el;
   } });
   return el;
@@ -85,9 +90,13 @@ function draw(c) {
   fake.text = [];
   fake.bars = [];
   fake.scrollers = [];
+  fake.rows = [];
   fake.feedMin = undefined;
   fake.clicks = new Map();
-  Chat.prototype.render.call({ current: c, asking: cx.focus_handle() }, {}, cx);
+  fake.sizes = new Map();
+  fake.wheels = new Map();
+  fake.presses = new Map();
+  fake.rootId = ids.get(Chat.prototype.render.call({ current: c, asking: cx.focus_handle() }, {}, cx));
   return fake.text;
 }
 
@@ -397,6 +406,7 @@ test("only cursor changes launch a page request, even across a burst and hidden 
   const a = chat.current;
   a.input.set_value("Draft");
   a.scroll.y = 20;
+  a.leave();
   snapshot = { ...snap, revision: "D:02", tail: { text: "Streaming" } };
   for (let i = 0; i < 100; i++) chat.refresh();
   cx.tick();
@@ -609,7 +619,7 @@ test("visible questions are seen without a toast, other conversations still noti
 });
 
 function bots(agent, extra = {}) {
-  feed.status = { bots: [{ id: "B", name: "Scout", slug: "scout", mainConversation: "A", agent, ...extra }] };
+  feed.status = { bots: [{ id: "B", name: "Scout", slug: "scout", mainConversation: "A", chats: [{ id: "A", title: "Hi", main: true }], agent, ...extra }] };
 }
 
 test("the agent line shows what the next message uses", () => {
@@ -624,7 +634,7 @@ test("the agent line shows what the next message uses", () => {
   assert.ok(draw(c).includes("Claude Code · opus"));
   // A separate run keeps the agent of its automation.
   bots({ agent: "codex" }, { mainConversation: "other" });
-  c.snapshot = { ...snap, profile: { agent: "claude", model: "opus" } };
+  c.snapshot = { ...snap, dedicated: true, profile: { agent: "claude", model: "opus" } };
   assert.ok(draw(c).includes("Claude Code · opus") && !fake.clicks.has("pick-codex"));
   feed.status = null;
 });
@@ -688,6 +698,38 @@ test("a signed-out chat switches its agent at once", async () => {
   c.choose(cx, { agent: "claude" });
   await flush();
   assert.deepEqual(calls, [["set", "-json", "-bot", "B", "-agent", "claude", "-model", "", "-effort", ""]]);
+  feed.status = null;
+});
+
+test("another chat has its own agent, title and menu", async () => {
+  const { c, calls } = setup(args => ok(args[1] === "new" ? { bot: "B", conversation: "C" } : {}));
+  const agent = { agent: "codex" }, main = { id: "H", title: "Old", main: true };
+  bots(agent, { mainConversation: "H", chats: [main, { id: "A", title: "Plan" }] });
+  c.snapshot = { ...snap, state: "waiting_login", canStop: false, title: "Plan", profile: { agent: "claude" } };
+  c.menu = true;
+  assert.ok(draw(c).includes("Plan") && !fake.text.includes("Home Chat"));
+  assert.equal(c.profile().agent, "claude");
+  c.choose(cx, { agent: "codex", model: "m" });
+  fake.clicks.get("promote")({}, cx);
+  fake.clicks.get("new-chat")({}, cx);
+  await flush();
+  assert.deepEqual(calls, [
+    ["chats", "set", "-json", "-bot", "B", "-conversation", "A", "-agent", "codex", "-model", "m", "-effort", ""],
+    ["chats", "main", "-json", "-bot", "B", "-conversation", "A"],
+    ["chats", "new", "-json", "-bot", "B"],
+  ]);
+  assert.equal(fake.shared["bots.tab"], "B/C");
+  fake.shared["bots.tab"] = tabId(tab);
+  // Home Chat and the runs of automations have no such command.
+  bots(agent, { mainConversation: "H", chats: [main] });
+  c.snapshot.dedicated = true;
+  c.menu = true;
+  draw(c);
+  assert.ok(!fake.clicks.has("promote"));
+  bots(agent);
+  c.snapshot.dedicated = false;
+  c.menu = true;
+  assert.ok(draw(c).includes("Home Chat") && !fake.clicks.has("promote"));
   feed.status = null;
 });
 
@@ -773,6 +815,59 @@ test("a queued message is edited in place and the draft returns", async () => {
   assert.match(c.actionError, /already taken/);
 });
 
+test("a queued message joins the running turn", async () => {
+  const { c, calls } = setup();
+  const queue = [{ messageId: "a", text: "A", editable: true, addable: true }, { messageId: "b", text: "B", editable: true }];
+  c.snapshot = { ...snap, canAdd: true, queue };
+  draw(c);
+  assert.ok(!fake.clicks.has("now-b"), "a message with its own agent waits for its turn");
+  fake.clicks.get("now-a")({}, cx);
+  await flush();
+  assert.deepEqual(calls, [["queue", "now", "-json", "-bot", "B", "-conversation", "A", "-message-id", "a", "-run", snap.run, "-attempt", String(snap.attempt)]]);
+  c.snapshot = { ...snap, canAdd: true, queue: [{ ...queue[0], editable: false, addable: false, adding: true }] };
+  assert.ok(draw(c).includes("The agent reads it at its next step"));
+  assert.ok(!fake.clicks.has("now-a") && !fake.clicks.has("remove-a"));
+  c.snapshot.queue.push(queue[1]);
+  draw(c);
+  assert.ok(fake.clicks.has("edit-b") && !fake.clicks.has("up-b"), "nothing goes before a message the agent has");
+  c.snapshot = { ...snap, queue };
+  draw(c);
+  assert.ok(!fake.clicks.has("now-a"), "this turn takes no messages");
+  // The journal keeps it with the turn, its files stay with its own run.
+  const e = { run: "R", attempt: 1 }, text = { ...e, event: "text", itemId: "t", text: "Working" };
+  const rows = transcript([{ ...e, event: "message", messageId: "m", author: "owner", text: "Go" }, text,
+    { ...e, event: "message_added", messageId: "a", added: "Q", author: "owner", text: "A", files: ["a.png"] },
+    { ...e, event: "final", status: "done", text: "Done" }], { run: "other" }, new Map([["a", { messageId: "a", text: "A" }]]));
+  assert.deepEqual(rows.filter(r => r.event !== "turn").map(r => [r.event, r.run, r.text]), [["message", "R", "Go"], ["message", "Q", "A"], ["final", "R", "Done"]]);
+});
+
+test("a paused queue waits for Resume and the owner changes its order", async () => {
+  const { c, calls } = setup();
+  const queue = ["a", "b"].map(id => ({ messageId: id, text: id, editable: true }));
+  c.snapshot = { ...snap, queue };
+  assert.ok(draw(c).includes("2 messages wait for this turn") && !fake.clicks.has("resume-queue"));
+  assert.ok(!fake.clicks.has("up-a"), "the first message has nowhere to go");
+  fake.clicks.get("up-b")({}, cx);
+  c.snapshot = { ...snap, state: "paused", canStop: false, paused: true, queue: queue.slice(1) };
+  assert.ok(draw(c).includes("Paused · 1 message waits") && fake.text.includes("Queue paused"));
+  fake.clicks.get("resume-queue")({}, cx);
+  await flush();
+  const at = ["-json", "-bot", "B", "-conversation", "A"];
+  assert.deepEqual(calls, [["queue", "move", ...at, "-message-id", "b", "-before", "a"], ["queue", "resume", ...at]]);
+  c.snapshot = { ...c.snapshot, state: "error", reason: "session_lost" };
+  draw(c);
+  assert.ok(fake.clicks.has("continue") && !fake.clicks.has("resume-queue"), "a lost session has one way on");
+});
+
+test("Resume is available when only an automation is paused", async () => {
+  const { c, calls } = setup();
+  c.snapshot = { ...snap, state: "error", canStop: false, paused: true, queued: 1, queue: [] };
+  assert.ok(draw(c).includes("Paused · 1 run waits"));
+  fake.clicks.get("resume-queue")({}, cx);
+  await flush();
+  assert.deepEqual(calls, [["queue", "resume", "-json", "-bot", "B", "-conversation", "A"]]);
+});
+
 test("a withdrawn message leaves the feed, a taken one stays until the journal has it", async () => {
   const { c } = setup();
   c.pending.set("m", { messageId: "m", text: "Hi", files: [] });
@@ -847,6 +942,7 @@ test("earlier messages load near the top and stop after a failure", async () => 
   const before = pages;
   chat.tick(cx);
   assert.equal(pages, before, "the reader is at the end");
+  c.scroll.y = 0;
   c.follow = false;
   chat.tick(cx);
   chat.tick(cx);
@@ -899,4 +995,143 @@ test("empty Ready chat runs doctor once, replaces actionable results after Fix",
   assert.ok(draw(c).includes("Removed hooks"));
   assert.ok(!fake.clicks.has("doctor-fix") && !fake.text.includes("Old hooks"));
   assert.deepEqual(calls, [["doctor", "-json", "-bot", "B"], ["doctor", "-json", "-fix", "-bot", "B"]]);
+});
+
+test("typing redraws the chat only when the send button changes", () => {
+  const { c } = setup();
+  let draws = 0;
+  const counting = { notify() { draws++; } };
+  const type = text => { c.input.text = text; c.input.change({}, counting); };
+  for (const text of ["H", "He", "Hel", "", " ", "x"]) type(text);
+  assert.equal(draws, 3);
+});
+
+test("the chat root keeps its identity when the send button toggles", () => {
+  const { c } = setup();
+  c.snapshot = { ...snap, state: "idle", canStop: false };
+  c.events = [{ event: "final", pos: "p1", run: "R", text: "x".repeat(4097) }];
+  for (const text of ["", "a", ""]) {
+    c.input.set_value(text);
+    draw(c);
+    assert.equal(fake.clicks.has("send"), !!text);
+    assert.equal(fake.rootId, "chat-" + c.id);
+  }
+});
+
+test("a long reply keeps its row identity when a new message takes the resize handler", () => {
+  const { c } = setup();
+  c.snapshot = { ...snap, state: "idle", canStop: false };
+  c.events = [{ event: "final", pos: "p1", run: "R", text: "x".repeat(4097) }];
+  draw(c);
+  const [reply] = fake.rows;
+  assert.ok(reply && fake.sizes.has(reply));
+  c.pending.set("m", { messageId: "m", text: "Hi", files: [] });
+  draw(c);
+  assert.equal(fake.rows[0], reply);
+  assert.ok(!fake.sizes.has(reply));
+  assert.ok(fake.rows[1] && fake.sizes.has(fake.rows[1]));
+});
+
+test("a message sent into an idle chat stays in the feed and brings the feed to its end", async () => {
+  const { c } = setup(args => ok({ conversation: "A", messageId: args[args.indexOf("-message-id") + 1] }));
+  const idle = { ...snap, state: "idle", canStop: false, queue: [] };
+  c.snapshot = idle;
+  c.scroll.y = 20;
+  c.follow = false;
+  c.input.set_value("Hi");
+  c.send(cx);
+  assert.equal(c.follow, true, "the owner's own message brings the feed to its end before the CLI answers");
+  await flush();
+  const [id] = c.pending.keys(), queue = [{ messageId: id, text: "Hi", editable: true }];
+  const shown = () => { const text = draw(c); return { hi: text.filter(t => t === "Hi").length, waits: text.some(t => /wait/.test(t)) }; };
+  c.snapshot = { ...idle, state: "queued", queue };
+  assert.deepEqual(shown(), { hi: 1, waits: false }, "on its way into an idle chat it stays in the feed");
+  c.snapshot = { ...snap, queue };
+  assert.deepEqual(shown(), { hi: 1, waits: true }, "behind a running turn it waits above the composer");
+});
+
+test("the feed keeps to its end when the composer or queue changes its height", () => {
+  const { c } = setup();
+  const asked = [];
+  c.scroll.scroll_to_item = index => asked.push(index);
+  c.snapshot = { ...snap, state: "idle", canStop: false };
+  c.events = [{ event: "message", pos: "1", run: "R", messageId: "m", author: "owner", text: "Hi" }];
+  draw(c);
+  const resized = () => { asked.length = 0; fake.sizes.get("feed-" + c.id)({}, cx); return [...asked]; };
+  c.scroll.y = 100;
+  assert.deepEqual(resized(), [], "at the end nothing moves");
+  c.scroll.y = 20;
+  assert.deepEqual(resized(), [1], "a taller composer brings back the end");
+  c.follow = false;
+  assert.deepEqual(resized(), [], "a feed the owner scrolled away stays put");
+});
+
+test("new output keeps a following reader at the end, also in a frame that lags behind it", () => {
+  const { c } = setup();
+  c.scroll.y = 20;
+  c.received();
+  assert.equal(c.follow, true);
+  assert.ok(!feed.unread.has(c.id));
+  c.leave();
+  c.received();
+  assert.ok(feed.unread.has(c.id), "a reader scrolled away gets the unread mark");
+});
+
+test("only the reader's own upward scroll leaves the end, and the end follows again", () => {
+  const { c } = setup();
+  let draws = 0;
+  const counting = { notify() { draws++; } };
+  const at = (y, content = 200) => { c.scroll.y = y; c.scroll.content = content; c.watch(counting); return c.follow; };
+  at(100);
+  assert.equal(at(100, 260), true, "a growing reply is not the reader scrolling");
+  assert.equal(at(90, 240), true, "a feed that changed its size does not count as a scroll up");
+  assert.equal(at(138, 240), true, "rounding near the end still counts as the end");
+  assert.equal(at(100, 240), false, "scrolling up through an unchanged feed leaves the end");
+  assert.equal(c.jump, false, "the jump waits until more than 48 px are below");
+  assert.equal(at(60, 240), false);
+  assert.equal(c.jump, true);
+  assert.equal(draws, 1);
+  assert.equal(at(50, 240), false, "moving away does not follow again");
+  assert.equal(at(140, 240), true, "reaching the end follows again");
+  assert.equal(c.jump, false);
+  assert.equal(draws, 2);
+});
+
+test("a wheel up or a press away from the end leaves it, a press at the end does not", () => {
+  const { c } = setup();
+  c.events = [{ event: "final", pos: "p1", run: "R", text: "Hello" }];
+  draw(c);
+  const wheel = fake.wheels.get("feed-" + c.id), press = fake.presses.get("feed-" + c.id);
+  wheel({ delta: { y: -10 } }, cx);
+  assert.equal(c.follow, true, "scrolling down keeps following");
+  press({}, cx);
+  assert.equal(c.follow, true, "a click at the end, on a fold say, keeps following");
+  wheel({ delta: { y: 10 } }, cx);
+  assert.equal(c.follow, false);
+  c.rejoin();
+  c.scroll.y = 20;
+  press({}, cx);
+  assert.equal(c.follow, false);
+});
+
+test("the jump to the latest floats over the feed and brings it to its end", () => {
+  const { c } = setup();
+  c.events = [{ event: "final", pos: "p1", run: "R", text: "Hello" }];
+  draw(c);
+  assert.ok(!fake.clicks.has("latest"), "a following feed has no jump");
+  c.leave();
+  c.scroll.y = 20;
+  feed.unread.add(c.id);
+  draw(c);
+  fake.clicks.get("latest")({}, cx);
+  assert.equal(c.follow, true);
+  assert.ok(!feed.unread.has(c.id));
+});
+
+test("the feed has one scroll position, the handle's, with a bar of the same name", () => {
+  const { c } = setup();
+  c.events = [{ event: "final", pos: "p1", run: "R", text: "Hello" }];
+  draw(c);
+  assert.ok(fake.scrollers.includes("feed-" + c.id), "a plain scroll area keeps no position of its own");
+  assert.ok(fake.bars.includes("feed-" + c.id));
 });

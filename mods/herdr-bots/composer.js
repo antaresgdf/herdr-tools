@@ -2,7 +2,8 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, Textarea, v_flex } from "gpui-base";
 import { pickFiles } from "herdr";
-import { button, iconButton, note, split } from "./ui.js";
+import { waitsBehind } from "./transcript.js";
+import { button, iconButton, note, plural, split } from "./ui.js";
 import { clip, icon } from "./widgets.js";
 
 export function attach(c, paths) {
@@ -19,16 +20,25 @@ function chips(t, files, remove) {
 }
 
 export function queue(t, c) {
-  const rows = c.snapshot?.queue ?? [];
-  if (!rows.length) return null;
+  const s = c.snapshot;
+  // The owner's message on its way into an idle chat stays in the feed.
+  const rows = (s?.queue ?? []).filter(q => !c.pending.has(q.messageId) || waitsBehind(s, q.messageId));
+  const resume = s?.paused && s.reason !== "session_lost";
+  if (!rows.length && !resume) return null;
   const box = v_flex().id("queue").rounded(10).border_1().border_color(t.border).bg(t.surface).px(10).py(6).gap(2).max_h(150).overflow_y_scrollbar();
-  box.child(note(t, rows.length === 1 ? "1 message waits for this turn" : rows.length + " messages wait for this turn", t.dim));
-  for (const q of rows) {
+  const count = rows.length || s.queued;
+  const title = plural(count, rows.length ? "message" : "run") + (count === 1 ? " waits" : " wait") + (s.paused ? "" : " for this turn");
+  box.child(h_flex().gap(8).items_center().flex_none().child(note(t, (s.paused ? "Paused · " : "") + title, s.paused ? t.ansi3 : t.dim).flex_1())
+    .when(!!resume, el => el.child(button(t, "resume-queue", "Resume", (_e, cx) => c.proceed(cx)))));
+  for (const [i, q] of rows.entries()) {
     const id = q.messageId, editing = c.editing?.messageId === id;
     const text = [q.text.trim().split("\n")[0], q.files?.length && `${q.files.length} file${q.files.length === 1 ? "" : "s"}`].filter(Boolean).join(" · ");
     box.child(h_flex().id("queued-" + id).h(26).flex_none().gap(6).items_center().text_size(12.5).text_color(editing ? t.accent : t.foreground)
       .child(clip(text)).when(!!q.choice, el => el.child(note(t, "→ " + c.agentName(q.choice.agent), t.dim).flex_none()))
+      .when(!!q.adding, el => el.child(note(t, "The agent reads it at its next step", t.dim).flex_none()))
+      .when(!!c.snapshot.canAdd && !!q.addable && !editing, el => el.child(button(t, "now-" + id, "Send now", (_e, cx) => c.sendNow(cx, q))))
       .when(q.editable && !editing, el => el
+        .when(i > 0 && !rows[i - 1].adding, el => el.child(iconButton(t, "up-" + id, "mods/herdr-bots/arrow-up.svg", "Move up", (_e, cx) => c.move(cx, q, rows[i - 1]))))
         .child(iconButton(t, "edit-" + id, icon("square-pen"), "Edit message", (_e, cx) => c.edit(cx, q)))
         .child(iconButton(t, "remove-" + id, icon("x"), "Remove from the queue", (_e, cx) => c.withdraw(cx, q)))));
   }

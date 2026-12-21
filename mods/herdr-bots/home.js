@@ -1,10 +1,11 @@
 import { div, svg } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { batch, groups, questions } from "./ask.js";
+import { feed } from "./button.js";
 import { desktop, root } from "./cli.js";
 import { active } from "./forms.js";
 import { dialog } from "./open.js";
-import { count, duration, explain, label, resetTime, runTitle, stamp, terminalTitle, timeout, waitDetail, waiting } from "./state.js";
+import { agentNames, chatStates, chatTitle, count, duration, explain, label, liveChats, resetTime, runTitle, stamp, terminalTitle, timeout, waitDetail, waiting } from "./state.js";
 import { button, iconButton, note } from "./ui.js";
 import { avatar, badge, card, clip, dot, icon, pill, row } from "./widgets.js";
 
@@ -38,9 +39,12 @@ function options(p, t, b, body) {
 }
 
 function attention(p, t, b) {
+  const place = id => {
+    const c = b.chats.find(c => c.id === id);
+    return c ? chatTitle(c) : "separate run";
+  };
   const chats = (b.questionChats ?? []).map(id => row().child(note(t, "Needs you", t.blocked))
-    .child(button(t, "question-" + id, id === b.mainConversation ? "Answer in Home Chat" : "Answer in separate run",
-      (_e, cx) => p.chat(b, cx, id))));
+    .child(button(t, "question-" + id, "Answer in " + place(id), (_e, cx) => p.chat(b, cx, id))));
   return chats.concat(b.active.filter(a => a.status === "blocked" || a.status === "error").map(a => {
     const title = terminalTitle(a);
     return card(t, true)
@@ -96,7 +100,7 @@ export function home(p, body, t, b) {
     .child(clip(title)).child(note(t, right, t.dim)).child(svg(icon("chevron-right")).size(14).text_color(t.muted));
   body.child(v_flex().flex_none()
     .child(jump("Automations", icon("clock"), String(p.detail.value?.rules.length ?? ""), () => dialog("automations", b.id)))
-    .child(jump("Chats", "mods/herdr-bots/chat.svg", b.mainConversation ? "Home Chat" : "", () => p.go({ page: "chats", bot: b.id })))
+    .child(jump("Chats", "mods/herdr-bots/chat.svg", b.chats.length > 1 ? count(b.chats.length) : b.mainConversation ? "Home Chat" : "", () => p.go({ page: "chats", bot: b.id })))
     .child(jump("Memory", "mods/herdr-bots/book.svg", count(b.memory.chars) + " characters" +
       (b.tidy.status ? " · " + label(b.tidy.status) : ""), () => dialog("memory", b.id))));
 }
@@ -110,7 +114,15 @@ export function chats(p, body, t, b) {
   const { value, error } = p.detail;
   if (error) body.child(note(t, error, t.blocked));
   if (!value) return;
-  body.child(row().child(button(t, "chat", "Open chat", (_e, cx) => p.chat(b, cx))).child(note(t, b.info)));
+  body.child(row().child(button(t, "new-chat", "New chat", (_e, cx) => p.newChat(b, cx))).child(note(t, b.info)));
+  for (const c of liveChats(value.conversations, b)) {
+    const state = c.state === "running" ? "Working" : chatStates[c.state];
+    body.child(card(t).id("conversation-" + c.id).cursor_pointer().hover(s => s.bg(t.hover)).on_click((_e, cx) => p.chat(b, cx, c.id))
+      .child(row().child(clip(chatTitle(c)).font_semibold())
+        .when(feed.unread.has(b.id + "/" + c.id), el => el.child(dot(t.working)))
+        .when(!!state, el => el.child(note(t, state, c.state === "running" ? t.working : t.ansi3).flex_none())))
+      .child(row().child(clip(agentNames[c.agent] ?? c.agent).text_color(t.dim)).child(note(t, stamp(c.at), t.dim))));
+  }
   const runs = value.runs.filter(r => !active(r) || !b.active.some(a => a.item ? a.terminal === r.terminal : a.run?.id === r.id));
   for (const a of b.active) {
     const wait = a.run && b.waiting.find(r => r.id === a.run.id);

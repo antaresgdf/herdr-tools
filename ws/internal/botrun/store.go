@@ -134,9 +134,11 @@ var ErrTaken = errors.New("message is no longer in the queue")
 
 const withdrawn = "withdrawn"
 
+const added = "added" // reason of a message that became part of another turn
+
 // Editable limits the owner's queue to plain chat messages not yet taken by a turn.
 func (r Run) Editable() bool {
-	return r.Status == "queued" && r.Attempt == 0 && r.Source == "owner" && r.Action == "" && r.OwnerEvent == nil && r.Via != "telegram"
+	return r.Status == "queued" && r.Attempt == 0 && r.Source == "owner" && r.Action == "" && r.OwnerEvent == nil && r.Via != "telegram" && r.Addition == nil
 }
 
 // EditQueued replaces the text in place. A nil text withdraws the message with its files.
@@ -165,14 +167,113 @@ func EditQueued(ctx context.Context, b bot.Bot, conversation, message string, te
 	})
 }
 
-// TakeChoice makes the message's agent the bot's own and forgets the choice, so a later change wins.
-func TakeChoice(ctx context.Context, b bot.Bot, id string) error {
+// Only messages answered in the chat can share a reply.
+func (r Run) TakesMessages() bool {
+	return r.Status == "running" && r.Phase == "accepted" && r.StopAt.IsZero() && r.Source == "owner" && r.Action == "" && r.ResultsTo == "none"
+}
+
+func (r Run) Addable() bool {
+	return r.Editable() && r.ResultsTo == "none" && r.Choice == nil && !r.Fresh
+}
+
+// AddQueued reserves the message for turn before the agent gets it, so a crash
+// cannot hide that it may already have been read.
+func AddQueued(ctx context.Context, b bot.Bot, turn Run, message, id string) (r Run, err error) {
+	err = turn.locked(ctx, b, func(root string, _ bot.Bot) error {
+		runs, err := List(root)
+		i := slices.IndexFunc(runs, func(r Run) bool {
+			return r.Bot == b.ID && r.Conversation == turn.Conversation && r.MessageID == message
+		})
+		if i < 0 {
+			return cmp.Or(err, ErrTaken)
+		}
+		r = runs[i]
+		if !r.Addable() {
+			return ErrTaken
+		}
+		r.Addition = &Addition{Run: turn.ID, Attempt: turn.Attempt, ID: id}
+		return r.write(root)
+	})
+	return r, err
+}
+
+// Additions includes confirmed messages so history can recognize the whole turn.
+func (r Run) Additions(root string) ([]Run, error) {
+	runs, err := List(root)
+	return slices.DeleteFunc(runs, func(m Run) bool {
+		return m.Bot != r.Bot || m.Addition == nil || m.Addition.Run != r.ID || m.Addition.Attempt != r.Attempt
+	}), err
+}
+
+// SettleAddition closes the message the agent has, or returns it to the queue.
+// The caller holds the bot's lock.
+func SettleAddition(root string, current bot.Bot, id string, taken bool, at time.Time) error {
+	r, err := Load(root, id)
+	if err != nil || r.Status != "queued" || r.Addition == nil {
+		return err
+	}
+	if taken {
+		// The turn's own answer is the only one, so nothing is left to deliver.
+		r.Status, r.Reason, r.EndedAt, r.Delivery = "done", added, at, nil
+	} else {
+		r.Addition = nil
+	}
+	return r.SaveLocked(root, current, nil)
+}
+
+// MoveQueued puts the message before another one, or last without it. Other
+// messages keep their order: the same places are shared out again.
+func MoveQueued(ctx context.Context, b bot.Bot, conversation, message, before string) error {
+	return (Run{Bot: b.ID}).locked(ctx, b, func(root string, _ bot.Bot) error {
+		runs, err := List(root)
+		if err != nil {
+			return err
+		}
+		queue := slices.DeleteFunc(runs, func(r Run) bool {
+			return r.Bot != b.ID || r.Conversation != conversation || r.Status != "queued" || r.RunsIn == "worker"
+		})
+		find := func(id string) int { return slices.IndexFunc(queue, func(r Run) bool { return r.MessageID == id }) }
+		from := find(message)
+		if from < 0 || !queue[from].Editable() || before != "" && find(before) < 0 {
+			return ErrTaken
+		}
+		if before == message {
+			return nil
+		}
+		places := make([]time.Time, len(queue))
+		for i, r := range queue {
+			places[i] = r.Position()
+			if i > 0 && !places[i].After(places[i-1]) {
+				places[i] = places[i-1].Add(1)
+			}
+		}
+		moved := queue[from]
+		queue = slices.Delete(queue, from, from+1)
+		to := len(queue)
+		if before != "" {
+			to = find(before)
+		}
+		for i, r := range slices.Insert(queue, to, moved) {
+			if r.Position().Equal(places[i]) {
+				continue
+			}
+			r.QueueAt = places[i]
+			if err := r.write(root); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// TakeChoice applies the message's agent and forgets the choice, so a later change wins.
+func TakeChoice(ctx context.Context, b bot.Bot, id string, apply func(agent.Profile) error) error {
 	root := filepath.Dir(filepath.Dir(b.Home))
 	r, err := Load(root, id)
 	if err != nil || r.Choice == nil || r.Status != "queued" {
 		return err
 	}
-	if _, err := b.Set(bot.Change{Agent: &r.Choice.Agent, Model: &r.Choice.Model, Effort: &r.Choice.Effort}); err != nil {
+	if err := apply(*r.Choice); err != nil {
 		return err
 	}
 	return r.locked(ctx, b, func(root string, _ bot.Bot) error {
@@ -328,7 +429,7 @@ func List(root string) ([]Run, error) {
 		}
 		return err
 	})
-	slices.SortFunc(rows, func(a, b Run) int { return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), cmp.Compare(a.ID, b.ID)) })
+	slices.SortFunc(rows, Run.compare)
 	return rows, err
 }
 

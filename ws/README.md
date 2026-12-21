@@ -226,8 +226,8 @@ when it can be fixed without losing work, a `fix`. Fixes that would delete work 
 
 | Command | What it does |
 |---|---|
-| `ws up [TASK]` | Creates a task or checks and completes an existing one. Checks everything first; on any problem changes nothing. On failure rolls back what this run did. `--dry-run`, `--base REF`, `--setup`, `--no-setup`, `--json` |
-| `ws rm TASK` | Removes the task root and worktrees. Refuses on changes, untracked files, unpushed commits and someone else's files (`--force`). `--delete-branches` deletes only branches merged into the base. `--dry-run` only checks; `--json` prints the check and the result, and problems with `forceable: true` are those `--force` lifts |
+| `ws up [TASK]` | Creates a task or checks and completes an existing one. Checks everything first; on any problem changes nothing. On failure rolls back what this run did. `--dry-run`, `--base REF`, `--setup`, `--no-setup`, `--no-fetch`, `--json` |
+| `ws rm TASK` | Removes the task root and worktrees. Also removes `<project>.tasks` if it is empty. Refuses on changes, untracked files, unpushed commits and someone else's files (`--force`). `--delete-branches` deletes only branches merged into the base; `--no-fetch` checks the merges without a fetch. `--dry-run` only checks; `--json` prints the check and the result, and problems with `forceable: true` are those `--force` lifts |
 | `ws ls` | The project's tasks and their state |
 | `ws where` | The project and task a folder is in. Reads only `ws` files, runs no git. `--json`: `{project, root, task, dir}`, outside a project — `null` with code 0 |
 | `ws status` | Branch, behind the base and upstream, unpushed commits, changes for each repository |
@@ -276,6 +276,8 @@ The module's second command, for the [`herdr-agents`](../docs/agents.md) mod. Pr
 | `herdr-agents limits detect` | The agents it can ask (`claude`, `codex`, `opencode`) and whether each keeps a sign-in with plan limits here; no network |
 | `herdr-agents limits -providers LIST` | Plan limits: windows (`5h`, `7d`…), percentage, reset time. The agents' tokens are only read; a provider error is the report's `code` field, not the exit code |
 | `herdr-agents tokens [-days 90] [-cost=false]` | Claude Code and Codex tokens by day, model and folder from the transcripts, with an incremental cache; cost at LiteLLM prices |
+| `herdr-agents sessions list [-limit 50]` | Conversations with Claude Code and Codex, newest first: `open` in a terminal, `maybe` open, `closed`; and whether the hook is on |
+| `herdr-agents sessions hook -agent KEY on\|off` | Adds the [session hook](../docs/agents.md#where-the-data-comes-from) to the settings of `claude` or `codex` or removes it; the rest of the file stays |
 | `herdr-agents skills status -agents claude,codex` | The agents' skills folders and the state of `herdr-app`, `herdr-core` in them |
 | `herdr-agents skills install -skill NAME -target ID [-force]` | Its own copy in folder `ID` (`agents` — `~/.agents/skills`, otherwise the agent's folder); other folders do not change. An old Herdr copy goes to the Trash; someone else's (and any link) is replaced only with `-force` |
 | `herdr-agents skills remove -skill NAME -target ID` | The Herdr copy in folder `ID` goes to the Trash; someone else's is not touched |
@@ -291,10 +293,15 @@ when the command exits successfully.
 `herdr-bots doctor -agent KEY -json` checks sign-in for a registered agent. It exits 0 and returns
 `agent` and `status`. The status is `not_installed`, `signed_in`, `signed_out` (with the `login` command)
 or `error` (with the reason in `error`). Agents without a sign-in check return `unavailable`.
-Pi returns `unavailable` with `/login` in `login`. It supports Home Chat, automations, workers and both
-memory passes. The bot's agent writes the first draft. Pi has no usage checks or automatic resume.
-For Home Chat and automations, Bots loads `.herdr-bots-pi.js` with `--extension`. Confirm folder trust
-in Pi before the first run. See [Home Chat](../docs/bots.md#home-chat-and-tabs) about unsent drafts.
+Pi returns `unavailable` with `/login` in `login`. Pi has no `bot` role: it does not run Home Chat or
+automations. It can be a worker or the memory reviewer; the bot's agent writes the first draft. Pi has no
+usage checks or automatic resume. For a Pi worker, confirm project trust in its terminal if prompted.
+
+`herdr-bots project open -dir DIR -agent claude` creates a [chat in a project folder](../docs/bots.md#chat-in-a-project-folder)
+without a bot and prints the owner's UUID and the chat UUID. Use both in
+`herdr-bots send -bot OWNER -conversation CHAT -message-id KEY -text TEXT`. A project has no default chat.
+Pass `-conversation CHAT` to `project open` to reopen that chat.
+`herdr-bots project set -bot UUID -permissions ask` or `full` changes what its agents may do without asking.
 
 At creation the reviewer inherits the bot's agent and model if that agent can review. Omit effort to let the agent choose.
 Pass `-review-model "" -review-effort ""` to use both agent defaults. In `set` (including reviewer flags),
@@ -325,20 +332,30 @@ make build  # ws, herdr-agents, herdr-bots and herdr-tools into bin/ for this co
 ## herdr-tools
 
 The release installer and the launcher of the `code` mod's language servers. Exit codes: 0; 1 — error;
-2 — usage; 3 — an LSP package is not installed.
+2 — usage; 3 — an LSP package is not installed; 4 — `fs write`: the file changed; 5 — `lsp remote`: no ssh
+connection; 6 — `lsp remote`, `lsp install -on`: the release is not on the machine. `doctor -on` and
+`uninstall -on` pass on the code of the run there (97 — that release is not there).
 
 | Command | What it does |
 |---|---|
 | `herdr-tools install -from DIR [-source DIST\|URL]` | Installs a release from a folder (the mods' install script, `shared/bootstrap.js`, does this): links in `~/.local/bin`, `git` on a Mac without its own, `~/.local/bin` in the login shell's `PATH` when it is not there. Someone else's file with the same name in `~/.local/bin` — refusal without changes |
 | `herdr-tools install -on MACHINE` | The release in use onto a machine from `hc machine ls`: the archive for its platform from the release's source, checked against its `SHA256SUMS` here and there, sent in parts through `hc exec` into a folder of its own, then `install -keep-newer` there. A machine that has that build (`versions/V/.archive-sha256`) gets nothing; one install to a machine at a time from here |
 | `herdr-tools install -from DIR -keep-newer` | As `-from`, but a newer release in use stays: this one goes beside it, marked used (`versions/V/.used`) |
+| `herdr-tools update -check -on MACHINE` | Compares a machine from `hc machine ls` with this computer as JSON (`{machine, parts}`). The parts are Herdr core (`hc`), herdr-tools (the release in use here, by the archive's SHA-256), the mods and `herdr-ws` layout of the Herdr home there (by file sums and `ws-git/release.js`), and each installed agent (version, missing flags, running). A part is `current`, `behind`, `differs`, `newer`, `absent` or `blocked`, and `update` says whether a step can run |
+| `herdr-tools update -on MACHINE -step PART` | Brings one part up to this computer: `core` (`hc machine update`, then waits until the machine is connected with this hc), `tools` (`install -on`), `mods` (this computer's Herdr mods and layout, without `jsconfig.json`, `*.d.ts` and tests; the files there go first to `~/.local/share/herdr-tools/backups/mods-*.tar.gz`, the last three stay), or an agent's key (`claude`, `codex`: its own `update` there, refused while it runs). A part that is newer there is refused. One update per machine at a time |
+| `herdr-tools update -agents`, `update -agent KEY` | This machine's agents as JSON, and the agent's own update command here, refused while the agent runs |
 | `herdr-tools doctor [-json] [-on MACHINE]` | Checks the install, including the version and API of `ws`, `herdr-agents` and `herdr-bots`, here or on the machine with the release the mods use there. Exits 1 on a problem |
 | `herdr-tools uninstall [-version V] [-on MACHINE]` | Removes its links, its lines in the login shell profile and the data folder; remove the mods and layout in Herdr. `-version`: only that release, one not in use. `-on`: on the machine, with the release in use there (`-version` needs one that knows it: this release or a newer one) |
+| `herdr-tools session-hook` | What the session hook runs inside Claude Code and Codex: names the session on its Herdr terminal. Prints nothing into the conversation |
 | `herdr-tools lsp ensure\|stop\|status` | The language-server daemon on Node from the packages |
 | `herdr-tools lsp install [-source S] NAME...` | LSP packages from the release's source (or S, a folder or https URL) with a SHA-256 check; Node comes with the first one. `-missing`: the archives it would bring (JSON) |
 | `herdr-tools lsp install -on MACHINE NAME...` | The packages on a machine, for the release in use here: the machine fetches them from an https source; from a folder source this computer sends the archives the machine lacks (the folder must hold its platform). Code 6 — the release in use here is not on the machine |
 | `herdr-tools lsp ls` | The release's packages and whether they are installed |
 | `herdr-tools lsp remote -on MACHINE` | The language-server daemon of a machine: started there in a terminal of hc (`herdr-lspd-<version>`, the release in use here) when none runs, reached through a port forwarded on hc's ssh connection (`ssh -S … -O forward`, checked by the daemon's `/id`, a hash of its token); prints the local port and token. Codes: 3 — Node or servers not installed there, 5 — no ssh connection (`--via`), 6 — the release in use here is not on the machine |
 | `herdr-tools unlock [KEY]`, `unlock -on MACHINE [KEY]` | Adds an SSH key to the agent: the passphrase on stdin, or with `-on` through one loopback connection whose port and token it prints (the mods' dialog). It is never in a file or an argument |
-| `herdr-tools fs read\|stat\|ls\|write` | The editor's file access on another machine: a text file with its stamp (size, mtime, inode, ctime), stamps, a folder's sub-folders, a write that lands whole, only over the file last read (code 4 otherwise) and only when `-size N` bytes came |
+| `herdr-tools login -check MACHINE` | Connects a machine of `hc machine ls` when the keys here are enough; else what it can be logged in to with: the server's methods and the SSH keys here (JSON) |
+| `herdr-tools login [-key FILE [-keychain]] MACHINE` | Logs in with a key, which goes to the SSH agent here (`-keychain` also keeps its passphrase in the macOS Keychain), or with a password, which answers ssh's question in `hc machine login`. The secret is taken as `unlock -on` takes it. It never accepts a server's unknown key |
+| `herdr-tools fs read\|stat\|ls\|write` | The editor's file access on another machine: a text file with its stamp (size, mtime, inode, ctime), stamps, a folder's sub-folders, a write that lands whole, only over the file last read (code 4 otherwise) and only when `-size N` bytes came. `read -limit N` — the largest text file it prints (7 MiB), a larger one is `large`; `write -expect STAMP` — the stamp of the file last read, `-new` — the file must not exist yet |
+| `herdr-tools diagram [-appearance light\|dark] [-browser] [-out FILE] [--] SOURCE` | A Mermaid diagram as SVG (package merman) for the `code` mod: on stdout, or written whole to `FILE` (an absolute path). `-browser` — an HTML page, the text stays text |
+| `herdr-tools diagram -png [-region X,Y,W,H] (-px WxH\|-max N) -out FILE [--] SOURCE` | A sharp PNG of the diagram or of a part of it; prints its viewBox (JSON) |
 | `herdr-tools version` | Version and API, JSON |

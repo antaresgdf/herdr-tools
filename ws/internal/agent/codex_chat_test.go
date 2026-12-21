@@ -208,6 +208,53 @@ func TestChatExchange(t *testing.T) {
 	}
 }
 
+// In a project folder Codex asks before it leaves its sandbox.
+func TestCodexApprovals(t *testing.T) {
+	for _, mode := range []string{"approve", "approve_own"} {
+		a, l := chatFixture(t, mode)
+		l.Project, l.Ask = true, true
+		p := openChat(t, t.Context(), a, l)
+		sendChat(t, p, l)
+		want := []struct {
+			question, detail, answer string
+			options                  []QuestionOption
+		}{
+			{"Run this command? It needs the network.", "npm test\n\nin /other", allowRule, []QuestionOption{{Label: allow}, {Label: allowTurn}, {Label: allowRule, Description: "Commands that start with npm test"}, {Label: deny}}},
+			{"Allow network access to lab.test?", "curl", allow, []QuestionOption{{Label: allow}, {Label: deny}}},
+			{"Apply these changes?", "/a.go\n+b", allowTurn, []QuestionOption{{Label: allow}, {Label: allowTurn}, {Label: deny}}},
+			{"Allow more access for this turn?", "{\n  \"network\": {\n    \"enabled\": true\n  }\n}", allow, []QuestionOption{{Label: allow}, {Label: deny}}},
+			{"Allow more access for this turn?", "{\n  \"network\": {\n    \"enabled\": true\n  }\n}", deny, []QuestionOption{{Label: allow}, {Label: deny}}},
+			{"lab asks for permission Delete it?", "", allow, []QuestionOption{{Label: allow}, {Label: deny}}},
+		}
+		resolved, warned := 0, false
+		var last ChatEvent
+		for e := range p.Events() {
+			last = e
+			switch e.Kind {
+			case Question:
+				f, w := e.Questions[0], want[0]
+				if f.Question != w.question || f.Detail != w.detail || !slices.Equal(f.Options, w.options) {
+					t.Errorf("%+v", f)
+				}
+				if p.Answer(e.QuestionID, map[string][]string{"0": {"Maybe"}}) == nil {
+					t.Error("took an answer the card does not offer")
+				}
+				if err := p.Answer(e.QuestionID, map[string][]string{"0": {w.answer}}); err != nil {
+					t.Error(err)
+				}
+				want = want[1:]
+			case Resolved:
+				resolved++
+			case Warning:
+				warned = warned || strings.Contains(e.Text, "Who?")
+			}
+		}
+		if last.Kind != Completed || len(want) != 0 || resolved != 6 || !warned {
+			t.Fatalf("%s: %+v %v, %d left, %d resolved", mode, last, last.Diagnosis, len(want), resolved)
+		}
+	}
+}
+
 func TestChatResults(t *testing.T) {
 	for _, tc := range []struct {
 		mode       string
@@ -262,6 +309,40 @@ func TestChatResults(t *testing.T) {
 	}
 }
 
+func TestChatAdd(t *testing.T) {
+	for mode, added := range map[string]bool{"add": true, "add_refused": false, "add_unread": false} {
+		t.Run(mode, func(t *testing.T) {
+			a, l := chatFixture(t, mode)
+			p := openChat(t, t.Context(), a, l)
+			more := Input{Message: "more"}
+			if err := p.Add(t.Context(), "id", more); !errors.Is(err, ErrNotTaken) {
+				t.Fatal("added before the turn", err)
+			}
+			sendChat(t, p, l)
+			var kinds []EventKind
+			result := make(chan error, 1)
+			for e := range p.Events() {
+				if e.Kind == Accepted {
+					go func() { result <- p.Add(t.Context(), "id", more) }()
+				}
+				if e.Kind == Added && e.ItemID != "id" {
+					t.Error(e)
+				}
+				kinds = append(kinds, e.Kind)
+			}
+			if err := <-result; errors.Is(err, ErrNotTaken) != (mode == "add_refused") {
+				t.Error(err)
+			}
+			if slices.Contains(kinds, Added) != added || kinds[len(kinds)-1] != Completed {
+				t.Error(kinds)
+			}
+			if err := p.Add(t.Context(), "late", more); !errors.Is(err, ErrNotTaken) {
+				t.Error("added after the turn", err)
+			}
+		})
+	}
+}
+
 func TestChatHistory(t *testing.T) {
 	for _, mode := range []string{"history", "resume", "mismatch", "wrong_item", "lost", "effort"} {
 		t.Run(mode, func(t *testing.T) {
@@ -297,7 +378,7 @@ func TestChatHistory(t *testing.T) {
 				t.Fatal("sent during recovery")
 			}
 			page, err := p.History(ctx, l.Resume, "old", "")
-			if err != nil || len(page.Turns) != 1 || page.Turns[0].Result.Text != "same" || len(page.Turns[0].Items) != 2 || page.Turns[0].NativeTurn != "old" {
+			if err != nil || len(page.Turns) != 1 || page.Turns[0].Result.Text != "same" || len(page.Turns[0].Items) != 2 || !slices.Equal(page.Turns[0].Added, []string{"id"}) || page.Turns[0].NativeTurn != "old" {
 				t.Fatal(page, err)
 			}
 		})

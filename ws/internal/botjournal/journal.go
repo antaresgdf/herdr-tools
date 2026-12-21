@@ -27,6 +27,7 @@ type Event struct {
 	Attempt        int             `json:"attempt,omitempty"`
 	MessageID      string          `json:"messageId,omitempty"`
 	InputID        string          `json:"inputId,omitempty"`
+	Added          string          `json:"added,omitempty"` // run of the message that joined this turn
 	AutomationName string          `json:"automationName,omitempty"`
 	Item           int             `json:"item,omitempty"`
 	ItemID         string          `json:"itemId,omitempty"`
@@ -207,8 +208,9 @@ type Session struct {
 }
 
 type Chats struct {
-	Sessions []Session        `json:"sessions"`
-	Runs     []botrun.Summary `json:"runs"`
+	Conversations []Chat           `json:"conversations"`
+	Sessions      []Session        `json:"sessions"`
+	Runs          []botrun.Summary `json:"runs"`
 }
 
 func List(root string, b bot.Bot, all bool, warn func(error)) (Chats, error) {
@@ -223,7 +225,16 @@ func List(root string, b bot.Bot, all bool, warn func(error)) (Chats, error) {
 	if err != nil {
 		return Chats{}, err
 	}
-	out := Chats{Sessions: []Session{}, Runs: botrun.History(runs, b.ID, "", all)}
+	// Old journal files are removed, so only the saved state knows every conversation.
+	var saved Snapshot
+	data, err := os.ReadFile(filepath.Join(b.State, "state.json"))
+	if err == nil {
+		err = json.Unmarshal(data, &saved)
+	}
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return Chats{}, fmt.Errorf("state.json: %w", err)
+	}
+	out := Chats{Conversations: saved.Chats(b), Sessions: []Session{}, Runs: botrun.History(runs, b.ID, "", all)}
 	current := (Snapshot{}).Advance(events, Position{})
 	for _, c := range current.Conversations {
 		if !c.Dedicated && c.CurrentSegment.SessionID != "" {

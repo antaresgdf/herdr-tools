@@ -187,7 +187,7 @@ func (t *chatTurn) event(ctx context.Context, e agent.ChatEvent) error {
 		}
 		row := t.row("question", e)
 		for _, field := range e.Questions {
-			q := botjournal.QuestionField{ID: field.ID, Question: field.Question, Header: field.Header, Secret: field.IsSecret, MultiSelect: field.MultiSelect, Free: field.IsOther, Number: field.Number}
+			q := botjournal.QuestionField{ID: field.ID, Question: field.Question, Detail: field.Detail, Header: field.Header, Secret: field.IsSecret, MultiSelect: field.MultiSelect, Free: field.IsOther, Number: field.Number}
 			for _, option := range field.Options {
 				q.Options = append(q.Options, botjournal.Option(option))
 			}
@@ -205,6 +205,8 @@ func (t *chatTurn) event(ctx context.Context, e agent.ChatEvent) error {
 		}
 		t.publish(ctx, "running", false, false)
 		return nil
+	case agent.Added:
+		return t.join(ctx, e.ItemID)
 	case agent.Compacted:
 		t.dirty = true
 		return t.write(ctx, t.row("compacted", e))
@@ -233,6 +235,10 @@ func (t *chatTurn) event(ctx context.Context, e agent.ChatEvent) error {
 		return nil
 	}
 	if err := t.closeItems(ctx, "final"); err != nil {
+		return err
+	}
+	// Every Added event came before the result, so the agent never read the rest.
+	if err := t.release(ctx); err != nil {
 		return err
 	}
 	t.finalItem = e.ItemID

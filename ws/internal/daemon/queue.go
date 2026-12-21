@@ -13,6 +13,7 @@ import (
 	"herdr-tools/ws/internal/automation"
 	"herdr-tools/ws/internal/bot"
 	"herdr-tools/ws/internal/botitem"
+	"herdr-tools/ws/internal/botjournal"
 	"herdr-tools/ws/internal/botrun"
 	"herdr-tools/ws/internal/source/herdr"
 )
@@ -33,7 +34,7 @@ func (d *server) plan(rows []*batch) []*batch {
 	for _, p := range rows {
 		h := d.homes[p.ID]
 		if h == nil {
-			h = &home{chats: map[string]*chatSlot{}, attempts: map[string]*attempt{}, pending: d.cold[p.ID]}
+			h = &home{chats: map[string]*chatSlot{}, sides: map[agent.Profile]*sideAccess{}, attempts: map[string]*attempt{}, pending: d.cold[p.ID]}
 			delete(d.cold, p.ID)
 			if len(d.updates) == 0 && d.terms != nil {
 				h.pending = append(h.pending, herdr.Update{Terminals: d.terms})
@@ -128,6 +129,7 @@ func (d *server) plan(rows []*batch) []*batch {
 			continue
 		}
 		p.checkAccess()
+		p.checkSides()
 		p.again = p.s.syncTelegram(p.Telegram)
 		rules := map[string]*automation.Rule{}
 		for _, a := range p.rules {
@@ -170,7 +172,7 @@ func (d *server) plan(rows []*batch) []*batch {
 				h.cleaned = p.now
 			}
 			p.choose()
-			if p.allowed && !p.again {
+			if !p.again {
 				p.pick(d, active, items, rules)
 			}
 			active += h.slots - before
@@ -427,12 +429,12 @@ func (p *batch) chatGate(r botrun.Run, a *automation.Rule, i botitem.Item, limit
 	c := p.s.Conversations[r.Conversation]
 	seg := c.CurrentSegment
 	profile := p.Agent
-	if c.Dedicated {
+	if c.Dedicated || p.sideChat(c.ID) {
 		profile = c.Profile
 	}
 	g := botrun.Gate{Now: p.now, Limits: limits, LastAlert: p.s.Alerts[r.Automation], Rule: a, History: p.runs, Profile: profile,
 		Paused: p.Paused, ItemClosed: i.Closed(), ItemWorking: i.Status == "working", Ready: p.s.Ready[r.Agent.Agent],
-		OtherAgent: r.Agent.Agent != p.Agent.Agent, Introduced: p.s.Introduced, Trusted: p.Trusted(), Segment: seg.ID, Session: seg.SessionID}
+		OtherAgent: r.Agent.Agent != p.Agent.Agent, Introduced: p.s.Introduced, Trusted: p.Trusted(), Segment: seg.ID, Session: seg.SessionID, PausedAt: c.PausedAt}
 	// Native sessions do not move between agents.
 	if want := r.Profile(profile).Agent; r.Status == "queued" && !r.Continuing() && seg.ID != "" && (seg.Agent != want || r.Fresh && r.Attempt == 0) {
 		g.Segment, g.Session = bot.UUID(), ""
@@ -453,29 +455,45 @@ func (p *batch) chatGate(r botrun.Run, a *automation.Rule, i botitem.Item, limit
 	return g
 }
 
-// choose applies the owner's pick to the bot once its message is next. The
-// following pass checks access to the new agent before it opens the turn.
+// choose applies the owner's pick once its message is next: in Home Chat to the
+// bot, elsewhere to that chat alone. The following pass checks access to the
+// new agent before it opens the turn.
 func (p *batch) choose() {
-	if p.h.busyChat(p.s.MainConversation) {
-		return
+	for _, id := range slices.Sorted(maps.Keys(p.s.Conversations)) {
+		if c := p.s.Conversations[id]; !c.Dedicated && !p.h.busyChat(id) {
+			p.chooseIn(c)
+		}
 	}
-	lost := p.s.Conversations[p.s.MainConversation].SessionLost()
+}
+
+func (p *batch) chooseIn(c botjournal.Conversation) {
+	lost, hold := c.SessionLost(), botrun.Hold(p.runs, c.ID, c.PausedAt)
 	for _, r := range p.runs {
-		if r.Conversation != p.s.MainConversation || !r.EndedAt.IsZero() || r.RunsIn == "worker" {
+		if r.Conversation != c.ID || !r.EndedAt.IsZero() || r.RunsIn == "worker" {
+			continue
+		}
+		if !hold.IsZero() && r.Held(false, hold) {
 			continue
 		}
 		if r.Choice != nil && r.Status == "queued" {
 			p.again = true
 			p.steps = append(p.steps, func(ctx context.Context) error {
-				return botrun.TakeChoice(context.WithoutCancel(ctx), p.Bot, r.ID)
+				ctx = context.WithoutCancel(ctx)
+				return botrun.TakeChoice(ctx, p.Bot, r.ID, func(profile agent.Profile) error {
+					if c.ID == p.s.MainConversation {
+						_, err := p.Set(bot.Change{Agent: &profile.Agent, Model: &profile.Model, Effort: &profile.Effort})
+						return err
+					}
+					return p.changeChat(ctx, func(q *batch) error { return q.selectAgent(ctx, c.ID, profile) })
+				})
 			})
 			return
 		}
-		if r.Held(lost) {
+		if r.Held(lost, hold) {
 			continue
 		}
 		// An earlier message keeps the current agent while it can still run.
-		if r.Status == "running" || p.h.access.Code == "" && r.Due(p.now) && !(r.QueuedOnce() && (p.Paused || !p.s.Ready[r.Agent.Agent])) {
+		if r.Status == "running" || p.access(c.ID).Code == "" && r.Due(p.now) && !(r.QueuedOnce() && (p.Paused || !p.s.Ready[r.Agent.Agent])) {
 			return
 		}
 	}
@@ -519,12 +537,12 @@ func (p *batch) pick(server *server, active int, items map[int]botitem.Item, rul
 		i := items[r.Item]
 		var g botrun.Gate
 		if r.RunsIn == "worker" {
-			if p.terms == nil || server.sourceErr != nil {
+			if !p.allowed || p.terms == nil || server.sourceErr != nil {
 				continue
 			}
 			g = p.workerGate(&r, i)
 		} else {
-			if r.Conversation == "" || p.h.busyChat(r.Conversation) || slices.ContainsFunc(p.launch, func(t *chatTurn) bool { return t.address.Conversation == r.Conversation }) {
+			if r.Conversation == "" || !p.ready(r) || p.h.busyChat(r.Conversation) || slices.ContainsFunc(p.launch, func(t *chatTurn) bool { return t.address.Conversation == r.Conversation }) {
 				continue
 			}
 			g = p.chatGate(r, rule, i, server.limits)

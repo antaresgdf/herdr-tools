@@ -5,6 +5,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -49,7 +50,7 @@ func chatCommands(c command, b bot.Bot) {
 	if err != nil || !home.Trusted() {
 		c.Fatal(home, err)
 	}
-	c.state("bots/"+b.ID+"/state.json", `{"mainConversation":"main","conversations":{"new-r_1":{"bot":"`+b.ID+`","id":"new-r_1","dedicated":true}}}`)
+	c.state("bots/"+b.ID+"/state.json", `{"mainConversation":"main","conversations":{"main":{"bot":"`+b.ID+`","id":"main"},"new-r_1":{"bot":"`+b.ID+`","id":"new-r_1","dedicated":true}}}`)
 	send := []string{"send", "-bot", b.ID, "-json", "-via", "panel", "-conversation", "main", "-message-id", "key", "-text", "Hello"}
 	receipt := c.ok(send...)
 	c.equal(c.ok(send...), receipt)
@@ -64,6 +65,21 @@ func chatCommands(c command, b bot.Bot) {
 		c.Fatal(other)
 	}
 	c.problem(2, "send", "-json", "-bot", b.ID, "-conversation", "main", "-text", "missing key")
+	chat := []string{"-json", "-bot", b.ID, "-conversation", "main"}
+	c.ok(append(send, "-message-id", "second", "-text", "Second")...)
+	c.ok(append([]string{"queue", "move", "-message-id", "second", "-before", "key"}, chat...)...)
+	if runs, err := botrun.List(c.root); err != nil || runs[0].MessageID != "second" {
+		c.Fatal(runs, err)
+	}
+	c.problem(4, append([]string{"queue", "move", "-message-id", "absent"}, chat...)...)
+	c.problem(2, append([]string{"queue", "move"}, chat...)...)
+	// Nothing runs here, so no turn can take the message.
+	c.problem(2, append([]string{"queue", "now", "-message-id", "second"}, chat...)...)
+	c.problem(7, append([]string{"queue", "now", "-message-id", "second", "-run", "r_1", "-attempt", "1"}, chat...)...)
+	c.ok(append([]string{"queue", "rm", "-message-id", "second"}, chat...)...)
+	c.ok(append([]string{"queue", "resume"}, chat...)...)
+	c.problem(4, "queue", "resume", "-json", "-bot", b.ID, "-conversation", "gone")
+	c.problem(2, "queue", "resume", "-json", "-bot", b.ID)
 	at := time.Date(2026, 12, 15, 7, 0, 0, 0, time.UTC)
 	created := botjournal.Event{Bot: b.ID, Conversation: "main", Event: "conversation_created", At: at}
 	r.Attempt, r.Number = 1, 1
@@ -97,6 +113,78 @@ func chatCommands(c command, b bot.Bot) {
 	c.problem(2, append(answer, "-answers", "{}", "-answers-file", "absent")...)
 	got := map[string]any{"chat": decode[any](c.T, address), "send": decode[any](c.T, receipt), "page": decode[any](c.T, page)}
 	c.equal(encode(c.T, got), want)
+	// A new chat answers with another agent and can become Home Chat.
+	side := decode[map[string]string](c.T, c.ok("chats", "new", "-bot", b.ID, "-json"))["conversation"]
+	c.ok("chats", "set", "-bot", b.ID, "-json", "-conversation", side, "-agent", "claude", "-model", "opus")
+	list := func() []botjournal.Chat {
+		return decode[botjournal.Chats](c.T, c.ok("chats", "-bot", b.ID, "-json")).Conversations
+	}
+	if rows := list(); len(rows) != 2 || rows[0].ID != "main" || rows[1].ID != side || rows[1].Agent != "claude" {
+		c.Fatal(rows)
+	}
+	c.ok("chats", "main", "-bot", b.ID, "-json", "-conversation", side)
+	if rows := list(); rows[0].ID != side || !rows[0].Main || rows[0].Agent != home.Agent.Agent {
+		c.Fatal(rows)
+	}
+	c.problem(4, "chats", "set", "-bot", b.ID, "-json", "-conversation", side, "-agent", "claude")
+	c.problem(4, "chats", "main", "-bot", b.ID, "-json", "-conversation", "new-r_1")
+	c.problem(2, "chats", "main", "-bot", b.ID, "-json")
+	c.problem(2, "chats", "set", "-bot", b.ID, "-json", "-conversation", "main")
+	c.ok("chats", "main", "-bot", b.ID, "-json", "-conversation", "main")
+}
+
+// projects opens the owner's chats in a folder. They are no bot for other commands.
+func projects(c command) {
+	dir, id := c.TempDir(), bot.UUID()
+	open := []string{"project", "open", "-json", "-dir", dir, "-agent", "claude", "-conversation", id}
+	got := decode[map[string]string](c.T, c.ok(open...))
+	if got["conversation"] != id || got["name"] != filepath.Base(dir) {
+		c.Fatal(got)
+	}
+	c.equal(c.ok(open...), encode(c.T, got))
+	second := decode[map[string]string](c.T, c.ok("project", "open", "-json", "-dir", dir, "-agent", "codex"))
+	if second["bot"] != got["bot"] || second["conversation"] == id {
+		c.Fatal(second)
+	}
+	c.problem(2, "project", "-json")
+	c.problem(2, "project", "open", "-json", "-agent", "claude")
+	c.problem(2, "project", "open", "-json", "-dir", dir, "-agent", "absent")
+	c.problem(2, "project", "open", "-json", "-dir", dir, "-agent", "claude", "-conversation", "../x")
+	c.problem(3, "project", "open", "-json", "-dir", filepath.Join(dir, "gone"), "-agent", "claude")
+	owner := []string{"-json", "-bot", got["bot"]}
+	// The command waits until the daemon has seen the folder.
+	c.state("pub/status.json", encode(c.T, map[string]any{"daemon": map[string]any{"tickAt": time.Now()},
+		"bots": []any{map[string]any{"id": got["bot"], "mainConversation": "main"}}}))
+	c.acceptWake()
+	c.ok(append([]string{"chat", "-trust"}, owner...)...)
+	if rows := decode[botjournal.Chats](c.T, c.ok(append([]string{"chats"}, owner...)...)).Conversations; len(rows) != 2 || rows[0].Main || rows[1].Main {
+		c.Fatal(rows)
+	}
+	c.problem(2, append([]string{"send", "-text", "No project chat"}, owner...)...)
+	c.ok(append([]string{"send", "-via", "panel", "-conversation", id, "-message-id", "key", "-text", "Hello"}, owner...)...)
+	c.ok(append([]string{"project", "set", "-permissions", "full"}, owner...)...)
+	bots, err := bot.List(c.root)
+	must(c.T, err)
+	if i := slices.IndexFunc(bots, func(b bot.Bot) bool { return b.ID == got["bot"] }); i < 0 || bots[i].Asks() || !bots[i].Trusted() {
+		c.Fatal(bots)
+	}
+	c.problem(2, append([]string{"project", "set", "-permissions", "some"}, owner...)...)
+	for _, line := range []string{"set -name Other", "automations list", "chats main -conversation " + id, "tidy", "item list", "connect telegram", "history"} {
+		if msg := c.problem(2, append(strings.Fields(line), owner...)...); !strings.Contains(msg, "only chats") {
+			c.Fatal(line, msg)
+		}
+	}
+	if list := c.ok("list", "-json"); strings.Contains(list, got["bot"]) {
+		c.Fatal(list)
+	}
+	if report := c.run(0, "", "doctor", "-json"); strings.Contains(report, got["bot"]) {
+		c.Fatal(report)
+	}
+	// An agent must not open chats or lift its own limits.
+	c.Setenv("HERDR_BOT_BG", "chat")
+	c.problem(6, open...)
+	c.problem(6, append([]string{"project", "set", "-permissions", "full"}, owner...)...)
+	c.problem(6, append([]string{"answer", "-conversation", id, "-run", "r", "-attempt", "1", "-question", "q", "-answers", "{}"}, owner...)...)
 }
 
 func toolCommands(c command, b bot.Bot) {

@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"os"
@@ -28,6 +29,7 @@ type claudeProcess struct {
 	calls     map[string]chan claudeReply
 	actual    Profile
 	sent      bool
+	added     map[string]bool // messages for the running turn, true once Claude has read them
 	turnState claudeTurn
 	questions map[string]claudeQuestion
 }
@@ -47,15 +49,18 @@ func (claudeAdapter) Probe(ctx context.Context, l Launch) Diagnosis {
 
 func claudeSpec() Spec { s, _ := Lookup("claude"); return s }
 
-// startClaude keeps background Bash and Claude's own memory out of a turn:
-// either could write after the answer. Long work belongs to a worker.
+// startClaude keeps background Bash out of a turn and Claude's own memory out of
+// a bot: either could write after the answer. Long work belongs to a worker.
 func startClaude(ctx context.Context, l Launch, fields map[string]string, flags ...string) (*claudeProcess, error) {
 	exe := l.program("claude")
 	if exe == "" {
 		return nil, exec.ErrNotFound
 	}
-	p := &claudeProcess{calls: map[string]chan claudeReply{}, questions: map[string]claudeQuestion{}}
-	env := map[string]string{"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
+	p := &claudeProcess{calls: map[string]chan claudeReply{}, added: map[string]bool{}, questions: map[string]claudeQuestion{}}
+	env := map[string]string{"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"}
+	if !l.Project {
+		env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
+	}
 	for key, value := range fields {
 		env[key] = value
 	}
@@ -80,7 +85,7 @@ func inspectClaude(ctx context.Context, l Launch) (Profile, Diagnosis) {
 		return Profile{}, d
 	}
 	if err != nil {
-		d.fail("launch", err.Error(), "Check the bot directory and CLI.")
+		d.fail("launch", err.Error(), "Check the folder and the CLI.")
 		return Profile{}, d
 	}
 	actual, err := p.inspect(ctx, &d)
@@ -127,7 +132,7 @@ func (p *claudeProcess) inspect(ctx context.Context, d *Diagnosis) (Profile, err
 			break
 		}
 	}
-	d.ActualProfile, d.Capabilities = actual, []string{"questions", "image"}
+	d.ActualProfile, d.Capabilities = actual, []string{"questions", "image", "add"}
 	d.Stage = "ready"
 	return actual, nil
 }
@@ -150,7 +155,9 @@ func (claudeAdapter) Start(ctx context.Context, l Launch) (Process, error) {
 	ref := SessionRef{Agent: "claude", ID: l.Resume.ID, Provider: d.Provider}
 	flags, _ := claudeSpec().flags(actual.Model, actual.Effort)
 	flags = append(flags, "--include-partial-messages", "--replay-user-messages", "--permission-prompt-tool", "stdio")
-	flags = append(flags, claudeSpec().botFlags...)
+	if !l.Ask {
+		flags = append(flags, claudeSpec().botFlags...)
+	}
 	d.Stage = "open"
 	if ref.ID == "" {
 		ref.ID = uuid.New()
@@ -168,7 +175,7 @@ func (claudeAdapter) Start(ctx context.Context, l Launch) (Process, error) {
 	}
 	p, err := startClaude(ctx, l, l.attemptEnv(), flags...)
 	if err != nil {
-		d.fail("launch", err.Error(), "Check the bot directory and CLI.")
+		d.fail("launch", err.Error(), "Check the folder and the CLI.")
 		return nil, &d
 	}
 	if l.OnStart != nil {
@@ -305,6 +312,14 @@ func (p *claudeProcess) Send(input Input) error {
 	p.turnState = claudeTurn{id: uuid.New(), tools: map[string]bool{}}
 	id := p.turnState.id
 	p.mu.Unlock()
+	frame, err := p.message(id, input)
+	if err != nil {
+		return err
+	}
+	return p.write(frame)
+}
+
+func (p *claudeProcess) message(id string, input Input) (params, error) {
 	var parts []params
 	for _, text := range []string{input.Context, input.Message} {
 		if text != "" {
@@ -314,17 +329,59 @@ func (p *claudeProcess) Send(input Input) error {
 	for _, path := range input.Images {
 		data, err := os.ReadFile(path)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		parts = append(parts, params{"type": "image", "source": params{"type": "base64",
 			"media_type": mime.TypeByExtension(filepath.Ext(path)), "data": base64.StdEncoding.EncodeToString(data)}})
 	}
-	return p.write(params{"type": "user", "uuid": id, "session_id": p.session.ID, "parent_tool_use_id": nil,
-		"message": params{"role": "user", "content": parts}})
+	return params{"type": "user", "uuid": id, "session_id": p.session.ID, "parent_tool_use_id": nil,
+		"message": params{"role": "user", "content": parts}}, nil
+}
+
+// Add queues a message that Claude reads before its next model request. One that
+// comes with the final answer gets an answer of its own in the same process.
+func (p *claudeProcess) Add(_ context.Context, id string, input Input) error {
+	frame, err := p.message(id, input)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrNotTaken, err)
+	}
+	frame["priority"] = "next"
+	// Interrupt withdraws what is registered here, so it must already be written.
+	p.writer.Lock()
+	defer p.writer.Unlock()
+	p.mu.Lock()
+	if p.turn == "" || p.finished || p.stop != nil {
+		p.mu.Unlock()
+		return ErrNotTaken
+	}
+	p.added[id] = false
+	p.mu.Unlock()
+	return json.NewEncoder(p.in).Encode(frame)
+}
+
+// waiting lists the messages Claude has not read yet.
+func (p *claudeProcess) waiting() []string {
+	var ids []string
+	for id, read := range p.added {
+		if !read {
+			ids = append(ids, id)
+		}
+	}
+	return ids
 }
 
 func (p *claudeProcess) Interrupt(turn string) error {
-	return p.interrupt("Claude Code", turn, claudeControl("stop", "interrupt"))
+	return p.interrupt("Claude Code", turn, func() []any {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		// An interrupt alone makes Claude start on the next message.
+		var frames []any
+		for i, id := range p.waiting() {
+			frames = append(frames, params{"type": "control_request", "request_id": "cancel" + strconv.Itoa(i),
+				"request": params{"subtype": "cancel_async_message", "message_uuid": id}})
+		}
+		return append(frames, claudeControl("stop", "interrupt"))
+	})
 }
 
 func (p *claudeProcess) History(context.Context, SessionRef, string, string) (HistoryPage, error) {

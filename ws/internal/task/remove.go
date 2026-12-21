@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 
 	"herdr-tools/ws/internal/fanout"
 	"herdr-tools/ws/internal/gitx"
@@ -92,6 +93,8 @@ func Remove(ctx context.Context, p *project.Project, name string, opts RemoveOpt
 	if err := os.RemoveAll(t.Dir); err != nil {
 		return fmt.Errorf("remove task root: %w", err)
 	}
+	// Rmdir leaves nonempty folders and symlinks alone.
+	_ = syscall.Rmdir(p.TasksDir())
 	_, _ = fmt.Fprintf(out, "removed %s\n", t.Dir)
 	if opts.DeleteBranches {
 		return deleteBranches(ctx, p, t, opts.Fetch, out)

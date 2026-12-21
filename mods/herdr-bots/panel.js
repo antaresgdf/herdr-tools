@@ -60,6 +60,10 @@ export class Panel {
     this.action(cx, () => cli("chat", "-bot", b.id), r => openChat(b, r.conversation));
   }
 
+  newChat(b, cx) {
+    this.action(cx, () => cli("chats new", "-bot", b.id), r => openChat(b, r.conversation));
+  }
+
   stopWorker(b, w, cx) {
     this.action(cx, async () => {
       await cli("work stop", "-bot", b.id, w.terminal);

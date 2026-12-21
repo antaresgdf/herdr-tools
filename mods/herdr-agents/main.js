@@ -7,6 +7,7 @@
 //   "usage"               sidebar block under Agents: plan limits; it also
 //                         fetches them on schedule and records agent activity (panel.js)
 //   "activity"            a tab: limits, agents now, today's time, tokens (dashboard.js)
+//                         and a page of the agents' sessions (sessions.js)
 import { View } from "gpui-kit";
 import { checking, props, theme } from "herdr";
 import { Dashboard } from "./dashboard.js";
@@ -22,8 +23,9 @@ export default class HerdrAgents extends View {
       : new Settings(options, cx);
   }
 
-  render() {
-    return this.view.render(/** @type {Record<string, import("gpui-kit").Color>} */ (theme()));
+  render(cx) {
+    const view = /** @type {{ render(t: Record<string, import("gpui-kit").Color>, cx: unknown): any }} */ (this.view);
+    return view.render(/** @type {Record<string, import("gpui-kit").Color>} */ (theme()), cx);
   }
 
   // close is Herdr's last call to the copy: the view writes what it still holds

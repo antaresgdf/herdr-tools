@@ -2,12 +2,14 @@ package agent
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -17,6 +19,10 @@ type claudeRow struct {
 	Sidechain         bool `json:"isSidechain"`
 	Meta              bool `json:"isMeta"`
 	Message           claudeMessage
+	Attachment        struct {
+		Type   string
+		Source string `json:"source_uuid"`
+	}
 }
 
 func (l Launch) lookup(key string) string {
@@ -52,7 +58,7 @@ func (l Launch) transcript(id string) ([]claudeRow, error) {
 		line, err := lines.ReadBytes('\n')
 		var r claudeRow
 		var mismatch *json.UnmarshalTypeError
-		if bad := json.Unmarshal(line, &r); (bad == nil || errors.As(bad, &mismatch)) && !r.Sidechain && (r.Type == "user" || r.Type == "assistant") {
+		if bad := json.Unmarshal(line, &r); (bad == nil || errors.As(bad, &mismatch)) && !r.Sidechain && (r.Type == "user" || r.Type == "assistant" || r.Attachment.Type == "queued_command") {
 			rows = append(rows, r)
 		}
 		if err == io.EOF {
@@ -73,10 +79,13 @@ type claudeHistory struct {
 
 func (h *claudeHistory) Events() <-chan ChatEvent { return h.events }
 func (h *claudeHistory) Send(Input) error         { return errors.New("history only") }
-func (h *claudeHistory) Interrupt(string) error   { return errors.New("history only") }
-func (h *claudeHistory) Wait() Exit               { return Exit{} }
-func (h *claudeHistory) StopGroup() error         { return nil }
-func (h *claudeHistory) CloseReaders() error      { return nil }
+func (h *claudeHistory) Add(context.Context, string, Input) error {
+	return errors.New("history only")
+}
+func (h *claudeHistory) Interrupt(string) error { return errors.New("history only") }
+func (h *claudeHistory) Wait() Exit             { return Exit{} }
+func (h *claudeHistory) StopGroup() error       { return nil }
+func (h *claudeHistory) CloseReaders() error    { return nil }
 func (h *claudeHistory) CloseInput() error {
 	h.once.Do(func() { close(h.events) })
 	return nil
@@ -99,6 +108,14 @@ func (h *claudeHistory) History(_ context.Context, ref SessionRef, expected, _ s
 			continue
 		}
 		if !found {
+			continue
+		}
+		// A message added to the turn: Claude read it at a step or answered it last.
+		if id := cmp.Or(r.Attachment.Source, r.UUID); slices.Contains(h.launch.Added, id) {
+			row.Added, done = append(row.Added, id), false
+			continue
+		}
+		if r.Type == "attachment" {
 			continue
 		}
 		if r.Type == "user" {

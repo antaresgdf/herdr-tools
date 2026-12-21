@@ -87,6 +87,25 @@ type claudeRequest struct {
 			Enum                     []string
 		}
 	} `json:"requested_schema"`
+	Suggestions []claudeSuggestion `json:"permission_suggestions"`
+}
+
+// claudeSuggestion is a rule that Claude Code offers with a permission request.
+// It goes back as it came, so only what the card shows is read here.
+type claudeSuggestion struct {
+	raw                     json.RawMessage
+	Type, Mode, Destination string
+	Rules                   []struct{ ToolName, RuleContent string }
+	Directories             []string
+}
+
+func (s *claudeSuggestion) UnmarshalJSON(data []byte) error {
+	type plain claudeSuggestion
+	if err := json.Unmarshal(data, (*plain)(s)); err != nil {
+		return err
+	}
+	s.raw = slices.Clone(data)
+	return nil
 }
 
 type claudeQuestion struct {
@@ -133,6 +152,10 @@ func (p *claudeProcess) handle(f claudeFrame) error {
 		if f.CommandUUID == t.id && p.turn == "" && f.State == "queued" {
 			p.turn = t.id
 			p.emit(ChatEvent{Kind: Accepted, Actual: p.actual})
+		}
+		if read, ok := p.added[f.CommandUUID]; ok && !read && f.State == "started" {
+			p.added[f.CommandUUID] = true
+			p.emit(ChatEvent{Kind: Added, ItemID: f.CommandUUID})
 		}
 		return nil
 	}
@@ -185,8 +208,16 @@ func (p *claudeProcess) handle(f claudeFrame) error {
 			}
 		}
 	case "result":
-		if len(f.Inputs) == 0 || slices.Contains(f.Inputs, t.id) {
-			p.finish(t.result(f, p.stop != nil))
+		if len(f.Inputs) > 0 && !slices.ContainsFunc(f.Inputs, func(id string) bool { return id == t.id || p.added[id] }) {
+			return nil
+		}
+		waiting := p.stop == nil && len(p.waiting()) > 0
+		if waiting && f.Subtype == "success" && !f.IsError {
+			return nil // Claude goes on with a message that came during this answer.
+		}
+		p.finish(t.result(f, p.stop != nil))
+		if waiting {
+			return p.StopGroup() // The message stays in the owner's queue, so Claude must not start on it.
 		}
 	}
 	return nil
@@ -275,8 +306,103 @@ func (t *claudeTurn) result(f claudeFrame, stopped bool) ChatEvent {
 	return e
 }
 
-// request turns what the CLI asks into a question card. Full permissions were
-// granted with the home, so only what Claude still asks about gets here.
+const (
+	allow     = "Allow"
+	allowTurn = "Allow for this turn" // a process lives for one turn, and so do its session rules
+	allowRule = "Always allow"
+	deny      = "Deny"
+)
+
+// remember describes the rules Claude suggests as one more answer.
+func (r claudeRequest) remember() (QuestionOption, bool) {
+	o := QuestionOption{Label: allowTurn}
+	var parts []string
+	for _, s := range r.Suggestions {
+		if s.Destination != "session" {
+			o.Label = allowRule
+		}
+		switch s.Type {
+		case "addRules":
+			for _, rule := range s.Rules {
+				text := rule.ToolName
+				if rule.RuleContent != "" {
+					text += "(" + rule.RuleContent + ")"
+				}
+				parts = append(parts, text)
+			}
+		case "addDirectories":
+			parts = append(parts, s.Directories...)
+		case "setMode":
+			if s.Mode == "acceptEdits" {
+				parts = append(parts, "All file edits")
+			} else {
+				parts = append(parts, "Permission mode "+s.Mode)
+			}
+		default: // The owner cannot agree to what the card does not show.
+			return o, false
+		}
+	}
+	o.Description = strings.Join(parts, ", ")
+	return o, len(parts) > 0
+}
+
+// claudeDetail shows what the owner is asked to allow.
+func claudeDetail(tool string, input json.RawMessage) string {
+	var in struct {
+		Command, Content, Plan string
+		File                   string `json:"file_path"`
+		Notebook               string `json:"notebook_path"`
+		Source                 string `json:"new_source"`
+		Old                    string `json:"old_string"`
+		New                    string `json:"new_string"`
+		Edits                  []struct {
+			Old string `json:"old_string"`
+			New string `json:"new_string"`
+		}
+	}
+	_ = json.Unmarshal(input, &in) // Unknown tools show their whole input.
+	lines := func(mark, text string) string {
+		if text == "" {
+			return ""
+		}
+		return mark + strings.ReplaceAll(strings.TrimSuffix(text, "\n"), "\n", "\n"+mark) + "\n"
+	}
+	var text string
+	switch tool {
+	case "Bash":
+		text = in.Command
+	case "Edit":
+		text = in.File + "\n" + lines("-", in.Old) + lines("+", in.New)
+	case "MultiEdit":
+		text = in.File + "\n"
+		for _, e := range in.Edits {
+			text += lines("-", e.Old) + lines("+", e.New)
+		}
+	case "Write":
+		text = in.File + "\n" + lines("+", in.Content)
+	case "NotebookEdit":
+		text = in.Notebook + "\n" + lines("+", in.Source)
+	case "ExitPlanMode":
+		text = in.Plan
+	default:
+		if string(input) != "{}" {
+			text = string(input)
+		}
+	}
+	return detail(text)
+}
+
+// detail keeps a permission card within the snapshot's limit. A cut is visible.
+func detail(text string) string {
+	const limit = 20000
+	if r := []rune(text); len(r) > limit {
+		return string(r[:limit]) + "\n[…] The rest is not shown."
+	}
+	return strings.TrimSpace(text)
+}
+
+// request turns what the CLI asks into a question card. A bot has full
+// permissions, so only what Claude still asks about gets here from one.
 func (p *claudeProcess) request(f claudeFrame) error {
 	r := f.Request
 	q := claudeQuestion{request: f.RequestID, ask: r}
@@ -292,9 +418,12 @@ func (p *claudeProcess) request(f claudeFrame) error {
 			q.fields = append(q.fields, field)
 		}
 	case r.Subtype == "can_use_tool":
-		tool := claudeTool(claudeBlock{Name: r.Tool, Input: r.Input})
-		q.fields = []QuestionField{{ID: "0", Header: "Permission", Question: strings.TrimSpace("Allow " + r.Tool + "? " + tool.Command),
-			Options: []QuestionOption{{Label: "Allow"}, {Label: "Deny"}}}}
+		field := QuestionField{ID: "0", Header: "Permission", Question: "Allow " + r.Tool + "?", Detail: claudeDetail(r.Tool, r.Input), Options: []QuestionOption{{Label: allow}}}
+		if o, ok := r.remember(); ok {
+			field.Options = append(field.Options, o)
+		}
+		field.Options = append(field.Options, QuestionOption{Label: deny})
+		q.fields = []QuestionField{field}
 	case r.Subtype == "elicitation" && r.Mode != "url":
 		for _, name := range slices.Sorted(maps.Keys(r.Schema.Properties)) {
 			v := r.Schema.Properties[name]
@@ -380,10 +509,19 @@ func (q claudeQuestion) answer(answers map[string][]string) (params, error) {
 		return nil, err
 	}
 	if q.ask.Tool != "AskUserQuestion" {
-		if answers["0"][0] == "Deny" {
+		result := params{"behavior": "allow", "updatedInput": input}
+		switch answers["0"][0] {
+		case allow:
+		case allowTurn, allowRule:
+			var rules []json.RawMessage
+			for _, s := range q.ask.Suggestions {
+				rules = append(rules, s.raw)
+			}
+			result["updatedPermissions"] = rules
+		default:
 			return params{"behavior": "deny", "message": "The owner declined."}, nil
 		}
-		return params{"behavior": "allow", "updatedInput": input}, nil
+		return result, nil
 	}
 	chosen := params{}
 	for _, f := range q.fields {

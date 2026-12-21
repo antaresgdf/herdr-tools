@@ -92,6 +92,24 @@ def check(b):
     assert [e["text"] for e in event("message")][-2:] == ["LAB-first", "LAB-edited"]
     print("Files and queue passed")
 
+    # A queued message joins the running turn at its next step and gets no turn of its own.
+    def join(name):
+        mark = b.bot / name
+        scripted(b, [command(f"touch {name}; sleep 4; echo stepped", yield_time_ms=20000)], [message("Both answered")])
+        before = len(b.requests)
+        run = send(name)
+        until(mark.exists, 20)
+        send(name + "-more")
+        v = until(lambda: (v := read(b.snapshot)).get("canAdd") and v["queue"] and v["queue"][0].get("addable") and v)
+        assert b.bots("queue now", *b.address, "-message-id", name + "-more", "-run", v["run"], "-attempt", str(v["attempt"]))["ok"]
+        done(run)
+        assert len(b.requests) == before + 2 and f"LAB-{name}-more" not in sent(before) and f"LAB-{name}-more" in sent(), len(b.requests) - before
+        added = event("message_added")[-1]
+        assert added["run"] == run and added["text"] == f"LAB-{name}-more" and not read(b.snapshot)["queue"]
+        assert read(b.state / "runs" / (added["added"] + ".json"))["reason"] == "added"
+    join("codex-join")
+    print("Codex took a message into its turn")
+
     # The next message moves the conversation to Claude Code.
     ask = dict(header="Color", question="Color?", multiSelect=True, options=[dict(label=x, description=x) for x in ("blue", "red")])
     (b.bot / "notes.txt").write_text("one\ntwo\n")
@@ -115,7 +133,7 @@ def check(b):
     assert "blue, red" in sent() and v["actualProfile"] == dict(agent="claude", model="claude-sonnet-4-6", effort="medium"), v["actualProfile"]
     assert read(b.bot / "bot.json")["agent"] == dict(agent="claude", model="claude-sonnet-4-6", effort="medium")
     start, accepted = event("segment_started")[-1], event("accepted")[-1]
-    assert start["agent"] == "claude" and accepted["handoff"] == dict(**{"from": "codex"}, messages=7), accepted
+    assert start["agent"] == "claude" and accepted["handoff"] == dict(**{"from": "codex"}, messages=10), accepted
     tools = {e["name"]: e for e in event("tool_finished")[-3:]}
     assert "checked" in tools["commandExecution"]["output"] and tools["Read"]["input"].endswith("notes.txt")
     assert "-two" in tools["fileChange"]["output"] and "+three" in tools["fileChange"]["output"], tools
@@ -128,6 +146,8 @@ def check(b):
     done(send("again", "-file", str(picture)))
     assert "Earlier" not in sent() and sent().count("Start of the earlier conversation") == 1 and "**Blue**" in sent() and "image/png" in sent()
     assert b.requests[-1]["model"] == "claude-sonnet-4-6" and len(event("segment_started")) == 2
+    join("claude-join")
+    print("Claude Code took a message into its turn")
 
     scripted(b, [call("AskUserQuestion", questions=[ask])])
     v = wait(b, "question error", send("stop"))
@@ -170,7 +190,58 @@ def check(b):
     assert not b.errors, b.errors
     assert not event("warning"), event("warning")
     assert b.bots("rm", *b.address[:2], "-yes")["ok"]
+    project(b)
     print("PASS both agents", len(b.requests), "local requests")
+
+
+def project(b):
+    """Chats in a project's folder ask by the agents' own settings until the owner gives full permissions."""
+    home = b.home / "shop"
+    home.mkdir()
+    # An approved command leaves the sandbox, so none is nested in b.guard.
+    b.config.write_text('approval_policy="on-request"\n' + b.config.read_text().replace("danger-full-access", "read-only"))
+
+    def open_(agent, n):
+        chat = f"{n}0000000-0000-4000-8000-000000000000"
+        v = b.bots("project open", "-dir", home, "-agent", agent, "-conversation", chat)
+        b.bot, b.private = home, b.state / "bots" / v["bot"]
+        b.address = ["-bot", v["bot"], "-conversation", chat]
+        b.snapshot = b.pub.parent / f'chat-{v["bot"]}-{chat}.json'
+
+    def send(name, text="LAB-project"):
+        return b.bots("send", *b.address, "-message-id", name, "-via", "panel", "-text", text)["id"]
+
+    def touch(name, **flags):
+        scripted(b, [command(f"touch {name}", yield_time_ms=20000, **flags)], [message("Touched")])
+        return home / name
+
+    def asked(name, answer):
+        mark = touch(name, sandbox_permissions="require_escalated", justification="Write a file")
+        v = wait(b, "question error", send(name))
+        assert v["state"] == "question", (v, b.errors)
+        field = v["questions"][0]["fields"][0]
+        assert f"touch {name}" in field["detail"] and not mark.exists(), field
+        assert answer in [o["label"] for o in field["options"]], field
+        assert b.bots("answer", *b.address, "-run", v["run"], "-attempt", str(v["attempt"]), "-question",
+                      v["questions"][0]["questionId"], "-answers", json.dumps({field["id"]: [answer]}))["ok"]
+        v = wait(b, "idle error", v["run"])
+        assert v["status"] == "done" and mark.exists() == (answer != "Deny"), (v, b.errors)
+
+    open_("claude", 1)
+    b.raw("herdr-bots", "chat", *b.address[:2], "-trust")
+    asked("claude-no", "Deny")
+    asked("claude-yes", "Allow")
+    open_("codex", 2)
+    asked("codex-no", "Deny")
+    asked("codex-yes", "Allow")
+    assert b.bots("project set", *b.address[:2], "-permissions", "full")["permissions"] == "full"
+    for n, agent in ((1, "claude"), (2, "codex")):
+        open_(agent, n)
+        mark = touch(agent + "-full")
+        v = wait(b, "question idle error", send(agent + "-full"))
+        assert v["status"] == "done" and mark.exists(), (v, b.errors)
+    assert not list(home.glob(".*")) and b.bots("list") == []
+    print("Project chats passed")
 
 
 if __name__ == "__main__":

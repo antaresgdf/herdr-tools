@@ -19,8 +19,8 @@ import (
 // offerWait is how long an offer waits for the dialog, which connects at once.
 const offerWait = 30 * time.Second
 
-// unlockRun bounds the unlocking itself: a round trip to the machine and ssh-add.
-const unlockRun = time.Minute
+// secretRun bounds what is done with the secret: ssh-add, a login and round trips to the machine.
+const secretRun = time.Minute
 
 // unlock adds an SSH key to the agent. On this machine the passphrase comes on
 // stdin. With -on it comes from the mods' dialog: exec gives a mod no stdin, so
@@ -42,29 +42,6 @@ func (c *cli) unlock(args []string) error {
 	if *on == "" {
 		return unlock.Key(c.ctx, key, os.Stdin)
 	}
-	if !*serve {
-		return c.offerUnlock(*on, key)
-	}
-	st, err := install.ReadState(c.paths)
-	if err != nil {
-		return err
-	}
-	ln, offer, err := unlock.Listen()
-	if err != nil {
-		return err
-	}
-	if err := json.NewEncoder(c.stdout).Encode(offer); err != nil {
-		return err
-	}
-	return unlock.Take(c.ctx, ln, offer.Token, offerWait, func(ctx context.Context, passphrase []byte) error {
-		ctx, cancel := context.WithTimeout(ctx, unlockRun)
-		defer cancel()
-		return install.UnlockOn(ctx, *on, st.Version, key, passphrase)
-	})
-}
-
-// offerUnlock starts unlock -serve on its own and passes on the line it prints.
-func (c *cli) offerUnlock(machine, key string) error {
 	st, err := install.ReadState(c.paths)
 	if err != nil {
 		return err
@@ -72,13 +49,40 @@ func (c *cli) offerUnlock(machine, key string) error {
 	if st.Version == "" {
 		return errors.New("install herdr-tools here first")
 	}
-	exe, err := os.Executable()
+	if !*serve {
+		args := []string{"unlock", "-serve", "-on", *on}
+		if key != "" {
+			args = append(args, key)
+		}
+		return c.offer(args)
+	}
+	return c.take(func(ctx context.Context, passphrase []byte) error {
+		return install.UnlockOn(ctx, *on, st.Version, key, passphrase)
+	})
+}
+
+// take prints where one secret of the mods' dialog is taken, waits for it and gives it to use.
+func (c *cli) take(use func(ctx context.Context, secret []byte) error) error {
+	ln, offer, err := unlock.Listen()
 	if err != nil {
 		return err
 	}
-	args := []string{"unlock", "-serve", "-on", machine}
-	if key != "" {
-		args = append(args, key)
+	if err := json.NewEncoder(c.stdout).Encode(offer); err != nil {
+		return err
+	}
+	return unlock.Take(c.ctx, ln, offer.Token, offerWait, func(ctx context.Context, secret []byte) error {
+		ctx, cancel := context.WithTimeout(ctx, secretRun)
+		defer cancel()
+		return use(ctx, secret)
+	})
+}
+
+// offer starts this program with args, a -serve run that uses take, on its own
+// and passes on the line it prints.
+func (c *cli) offer(args []string) error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
 	}
 	cmd := exec.Command(exe, args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // it outlives this run
@@ -91,7 +95,7 @@ func (c *cli) offerUnlock(machine, key string) error {
 	}
 	line, err := bufio.NewReader(out).ReadString('\n')
 	if err != nil {
-		return fmt.Errorf("the passphrase cannot be taken: %w", errors.Join(err, cmd.Wait()))
+		return fmt.Errorf("the secret cannot be taken: %w", errors.Join(err, cmd.Wait()))
 	}
 	if _, err := fmt.Fprint(c.stdout, line); err != nil {
 		return err

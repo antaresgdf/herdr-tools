@@ -22,7 +22,7 @@ func (s *state) observe(e botjournal.Event) {
 		return
 	}
 	s.NextRun = max(s.NextRun, e.Number+1)
-	if e.Event == "accepted" && e.Conversation == s.MainConversation && (e.Kind == "start" || e.Origin == "owner") {
+	if e.Event == "accepted" && !s.Conversations[e.Conversation].Dedicated && (e.Kind == "start" || e.Origin == "owner") {
 		s.Introduced = true
 	}
 	if e.Event == "final" && e.Status == "done" {
@@ -68,7 +68,7 @@ func (p *batch) journal(server *server) {
 			s.Alerts[r.Automation] = r.EndedAt
 		}
 		if r.RunsIn != "worker" {
-			if r.Status == "running" && r.Conversation != "" && p.allowed && !p.h.busyChat(r.Conversation) {
+			if r.Status == "running" && r.Conversation != "" && p.ready(r) && !p.h.busyChat(r.Conversation) {
 				p.launch = append(p.launch, p.turn(r, true, server.limits))
 			}
 			continue

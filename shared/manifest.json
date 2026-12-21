@@ -27,7 +27,8 @@
       "agents.js",
       "area.js",
       "navigation.js",
-      "watch.js"
+      "watch.js",
+      "machineupdate.js"
     ],
     "herdr-agents": [
       "ui.js",
@@ -55,13 +56,15 @@
       "release.js",
       "bootstrap.js",
       "area.js",
-      "navigation.js"
+      "navigation.js",
+      "machineupdate.js"
     ],
     "sheet-tabs-ws": [
       "clone/herdr.js",
       "clone/clonekit.js",
       "clone/clones.js",
       "catalog.js",
+      "project.js",
       "contracts.js",
       "area.js",
       "navigation.js"
@@ -72,6 +75,7 @@
       "clone/clones.js",
       "catalog.js",
       "dialogs.js",
+      "project.js",
       "contracts.js",
       "area.js",
       "navigation.js"
@@ -87,6 +91,7 @@
       "agents.js",
       "ui.js",
       "diff.js",
+      "project.js",
       "area.js",
       "navigation.js"
     ]

@@ -24,7 +24,7 @@ agents (Claude Code, Codex, OpenCode), an activity dashboard. The `herdr-agents`
   - *Usage*: the agents whose limits herdr-agents reads that are signed in, installed or turned on, and how often
     to ask (1, 5, 10, 15 or 30 minutes; every 5 minutes by default). An agent signed in here is on until it is
     turned off. Only a switch that differs from the sign-in is kept (shared `agents.limits.settings`): turned back,
-    the agent follows its sign-in again.
+    the agent follows its sign-in again. **Open Activity** there opens the Agent activity tab.
 - **Limits block** under the agent list: a row per window — name, bar, percentage and when the window resets
   (`17:20` today, `Sun 07:00` in the coming days, `Dec 17` later). The provider's icon is on its first row.
   Other machines Herdr reaches are asked too, with their own `herdr-agents` and sign-ins, on the same schedule and
@@ -41,6 +41,19 @@ agents (Claude Code, Codex, OpenCode), an activity dashboard. The `herdr-agents`
   in the space is selected, no new one is created). A center column up to 1200 px: limits, agents now (by status
   or by space, a click runs `agent.focus`), time per status today, tokens and estimated cost at API prices for
   7/30/90 days: by day, model and project folder.
+- **Sessions** — the second page of that tab ("Agent sessions" in the palette): conversations with Claude Code and Codex in a terminal, newest first,
+  from this computer and every machine Herdr reaches. The button depends on what is known about the session:
+  - **Show** — it is open, a click goes to its terminal;
+  - **Continue** — it is closed, a click continues it in its folder, in a new tab of that folder's space or in a new space;
+  - **Open a copy** — a terminal in that folder runs the same agent and does not say which session it has. The copy
+    (`claude --resume ID --fork-session`, `codex fork ID`) has the whole conversation, and two programs never write to one session;
+  - **Folder is gone** — the session's folder no longer exists; the button is off.
+
+  If Herdr knows neither the terminal's folder nor its session, it offers **Open a copy** for that agent's
+  unlabelled sessions on this machine. The page shows 50 sessions. **Show more** adds 50.
+
+  To tell an open session from a closed one, turn on the switch of the agent under **Open sessions**, for each machine
+  separately. See [below](#where-the-data-comes-from) what it does and where it can't help.
 
 ## Where the data comes from
 
@@ -66,6 +79,18 @@ agents (Claude Code, Codex, OpenCode), an activity dashboard. The `herdr-agents`
   `agents.limits` and survives a Herdr restart; only reports in the old format are asked again at once. The agents
   found are kept in shared `agents.limits.found` and looked for again every 5 minutes, on **Refresh now** and when
   *Usage* opens.
+- **Sessions**: `herdr-agents sessions list` reads the titles from `~/.claude/projects` and asks Codex for its own list.
+  The switch (`herdr-agents sessions hook -agent claude on`) adds one `SessionStart` hook to `~/.claude/settings.json` or
+  `~/.codex/hooks.json` and changes nothing else there. For Codex it also asks Codex to trust this hook, which Codex
+  notes in `config.toml`. If Codex refuses, Herdr removes the newly added hook and shows the error.
+  The hook runs `herdr-tools session-hook`, which labels the Herdr terminal with the session ID and the agent's
+  process ID. It sends nothing anywhere. The label counts only while that process lives.
+  Turning the switch off or uninstalling herdr-tools removes the hook. Codex's note about trust stays and allows
+  nothing without the hook. Herdr cannot see terminals outside Herdr. Check those before clicking **Continue**.
+  Inside Herdr, the terminal can still lack a label in these cases.
+  - The agent started before you enabled the hook.
+  - Codex starts a session only after the first message.
+  - With a shared `codex app-server`, the hook runs in the daemon. `codex --no-daemon` runs it in the terminal.
 - **Tokens**: `herdr-agents tokens` reads `~/.claude/projects/**/*.jsonl` and `~/.codex/{sessions,archived_sessions}`,
   here and, through `hc`, on every machine Herdr reaches; a folder there is named `vps:/home/me/shop`.
   The cache (`~/Library/Caches/herdr-agents/tokens.gob`) remembers how far each file was read: the next pass reads
@@ -88,6 +113,8 @@ agents (Claude Code, Codex, OpenCode), an activity dashboard. The `herdr-agents`
 
 - Terminal, agents (installed and not turned off, the default first, keys 1–9), **Agents settings…**.
   Agents that are not installed are not shown in the menu: you hide and show them in the settings.
+  In a space on this computer Claude Code and Codex have two buttons. **Chat** (also the row and its key) opens a
+  [chat in the folder](bots.md#chat-in-a-project-folder), **Terminal** starts the agent in a terminal.
 - **New space…** — the ws-git wizard (a folder, then the project's repositories), not the built-in `space.new`.
   No ⌘N hint: the key still runs the built-in `space.new`.
 - In a ws project (the sidebar's shared `ws.spaces`): **New task…** (`ws up` with an agent choice), **Open task…**,
@@ -111,10 +138,12 @@ clears the space tab highlight while a bot is selected and has its own popup for
   the same changes again.
 
 - A clone is the shipped mod unchanged except for one line in each file: `from "herdr"` becomes
-  `from "./herdr.js"`. The `shared/clone/herdr.js` shim exports all of Herdr's API except three functions:
+  `from "./herdr.js"`. The `shared/clone/herdr.js` shim exports all of Herdr's API except these:
   - `knownAgents()` without the turned-off agents and with the default agent first (`shared/catalog.js`);
   - `openOverlay()` opens the clones in place of the shipped mods: **+** in `sheet-tabs-ws` opens `new-menu-ws`,
     and `sheet-tabs-ws` opens its own menus;
+  - `run()` first leaves the bot area for space and tab navigation (`tab.select`, `tab.prev`, `tab.next`,
+    `tab.new`, `space.select`, `space.new`, `pane.focus`);
   - `shared`/`setShared` move the mod's own keys (`new-menu.agents` → `new-menu-ws.agents`), so the shipped menu
     of other layouts does not see the filtered cache.
 - Each fork in `mods/<clone>/` includes our changes to the snapshot, the shim and its modules from `shared/`.
@@ -139,6 +168,6 @@ copies from `shared/`.
 - Pure logic without a `herdr` import: `shared/catalog.js`, `usage.js`, `activity.js`, `stats.js`, `skills.js`,
   `drift.js`, `shared/clone/clonekit.js`, `mods/new-menu-ws/wsmenu.js`; tests with `node --test`.
 - `shared/catalog.js` is also copied into ws-git: the New task dialog takes agents from it (`taskAgents`).
-- Views: `settings.js`, `panel.js`, `dashboard.js`; `main.js` picks one by `props().view`
-  (`settings`, `usage`, `activity`).
-- The Go part: `ws/internal/{limits,tokens,pricing,skills}`, the `ws/cmd/herdr-agents` command.
+- Views: `settings.js`, `panel.js`, `dashboard.js` (with `sessions.js`, its Sessions page); `main.js` picks one
+  by `props().view` (`settings`, `usage`, `activity`).
+- The Go part: `ws/internal/{limits,tokens,pricing,skills,sessions}`, the `ws/cmd/herdr-agents` command.

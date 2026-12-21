@@ -41,6 +41,8 @@ type chatTurn struct {
 	tail              botjournal.Event
 	tools             map[string]botjournal.Event
 	questions         map[string]botjournal.Event
+	added             map[string]*addition
+	joined            []string // confirmed IDs for history
 	proc              *chatProcess
 	writes            chan writeResult
 	tasks             *sync.WaitGroup
@@ -48,8 +50,8 @@ type chatTurn struct {
 
 func (p *batch) turn(r botrun.Run, recover bool, limits map[string]botrun.Limit) *chatTurn {
 	return &chatTurn{batch: batch{Bot: p.Bot, Config: p.Config}, run: r, address: r.Address(), profile: r.Agent,
-		access: p.h.access, controls: make(chan control, 16), writes: make(chan writeResult, 4),
-		tools: map[string]botjournal.Event{}, questions: map[string]botjournal.Event{},
+		access: p.access(r.Conversation), controls: make(chan control, 16), writes: make(chan writeResult, 4),
+		tools: map[string]botjournal.Event{}, questions: map[string]botjournal.Event{}, added: map[string]*addition{},
 		limits: maps.Clone(limits), group: p.s.Groups[r.Conversation], recover: recover}
 }
 
@@ -72,6 +74,7 @@ func (t *chatTurn) publish(ctx context.Context, state string, refresh, done bool
 		v.State = state
 	}
 	v.CanStop = state == "running" || state == "question"
+	v.CanAdd = state == "running" && t.takesMessages()
 	if v.CanStop {
 		for _, id := range slices.Sorted(maps.Keys(t.questions)) {
 			if q := t.questions[id]; q.Event == "question" {
@@ -138,7 +141,7 @@ func (t *chatTurn) cleanupChat(ctx context.Context) error {
 			return err
 		}
 	}
-	if t.conversation.EditsPending {
+	if t.conversation.EditsPending && t.Project == "" {
 		record, cancel := context.WithTimeout(ctx, 30*time.Second)
 		err := botjournal.RunEvent(t.run, "final", t.Now()).RecordBotEdits(record, t.Paths)
 		cancel()
@@ -204,11 +207,13 @@ func (t *chatTurn) prepare(ctx context.Context, out chan<- inputResult) {
 	} else if t.run.Source == "owner" && !t.conversation.Dedicated && !t.run.Continuing() {
 		kind = "chat"
 	}
-	_, warning := bothist.Record(ctx, t.Paths, bothist.Source{Author: "owner", Session: t.ref.ID})
+	var in inputResult
+	if t.Project == "" {
+		_, in.warning = bothist.Record(ctx, t.Paths, bothist.Source{Author: "owner", Session: t.ref.ID})
+	}
 	b, err := t.currentBot()
-	in := inputResult{warning: warning}
 	seg := t.conversation.CurrentSegment
-	if err == nil {
+	if err == nil && t.Project == "" {
 		in.text, in.digest, err = seg.Context(b, kind, t.Now())
 	}
 	// A session without an accepted turn knows nothing of the conversation.
@@ -242,13 +247,7 @@ func (t *chatTurn) send(ctx context.Context, in inputResult, ready chan<- inputR
 	switch {
 	case slices.Contains(d.Actions, botrun.Send):
 		proc := t.proc
-		input := agent.Input{Message: d.Run.Message(), Context: in.text, Profile: d.Agent}
-		if paths := d.Run.AttachmentPaths(t.Root); len(paths) > 0 {
-			input.Message += "\n\nAttached files:\n" + strings.Join(paths, "\n")
-			if slices.Contains(t.access.Capabilities, "image") {
-				input.Images = slices.DeleteFunc(paths, func(path string) bool { return !inlineImage(path) })
-			}
-		}
+		input := t.input(d.Run, in.text)
 		t.writeAsync(ctx, control{Action: "send"}, func() error { return proc.Send(input) })
 	case slices.Contains(d.Actions, botrun.FetchLimits):
 		key := t.profile.Agent
@@ -264,6 +263,17 @@ func (t *chatTurn) send(ctx context.Context, in inputResult, ready chan<- inputR
 		return t.commit(ctx, botrun.Fact{Kind: "rejected", Reason: "Conditions changed before sending."})
 	}
 	return nil
+}
+
+func (t *chatTurn) input(r botrun.Run, context string) agent.Input {
+	input := agent.Input{Message: r.Message(), Context: context, Profile: r.Agent}
+	if paths := r.AttachmentPaths(t.Root); len(paths) > 0 {
+		input.Message += "\n\nAttached files:\n" + strings.Join(paths, "\n")
+		if slices.Contains(t.access.Capabilities, "image") {
+			input.Images = slices.DeleteFunc(paths, func(path string) bool { return !inlineImage(path) })
+		}
+	}
+	return input
 }
 
 // Startup, stdin and Wait may all block independently of protocol events.
@@ -309,13 +319,17 @@ func (t *chatTurn) live(ctx context.Context) error {
 			t.proc = opened.proc
 			events = t.proc.Events()
 		case c := <-t.controls:
-			err = t.control(ctx, c)
+			err = t.control(child, c)
 			if stop == nil && !t.run.StopAt.IsZero() {
 				stop = time.After(botrun.StopTimeout)
 			}
 		case res := <-t.writes:
 			if res.err != nil && res.action == "send" {
 				return nil
+			}
+			if res.action == "add" {
+				err = t.refused(ctx, res.id, res.err)
+				break
 			}
 			if res.err != nil {
 				err = t.warning(ctx, res.err.Error())
@@ -366,8 +380,8 @@ func inlineImage(path string) bool {
 }
 
 type writeResult struct {
-	action string
-	err    error
+	action, id string
+	err        error
 }
 
 func (t *chatTurn) writeAsync(ctx context.Context, c control, f func() error) {
@@ -377,7 +391,7 @@ func (t *chatTurn) writeAsync(ctx context.Context, c control, f func() error) {
 			c.reply <- err
 		}
 		select {
-		case t.writes <- writeResult{c.Action, err}:
+		case t.writes <- writeResult{c.Action, c.MessageID, err}:
 		case <-ctx.Done():
 		}
 	})
@@ -408,6 +422,9 @@ func (t *chatTurn) control(ctx context.Context, c control) error {
 		err := t.stop(ctx, "")
 		c.reply <- err
 		return err
+	}
+	if c.Action == "add" {
+		return t.add(ctx, c)
 	}
 	q, ok := t.questions[c.QuestionID]
 	if !ok || q.Event != "question" || c.Action != "answer" {

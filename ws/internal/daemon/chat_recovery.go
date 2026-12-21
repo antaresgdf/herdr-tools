@@ -34,6 +34,7 @@ func (t *chatTurn) waitPrevious(ctx context.Context) error {
 
 func (t *chatTurn) interruptedItems(ctx context.Context) error {
 	if t.recover {
+		recorded := map[string]bool{}
 		_, err := botjournal.Scan(t.State, t.conversation.CurrentSegment.From, t.warn, func(e botjournal.Event, _ botjournal.Position) {
 			if e.Bot != t.ID || e.Conversation != t.run.Conversation || e.Run != t.run.ID || e.Number != t.run.Number || e.Attempt != t.run.Attempt {
 				return
@@ -49,10 +50,21 @@ func (t *chatTurn) interruptedItems(ctx context.Context) error {
 				delete(t.tools, e.ItemID)
 			case "text":
 				t.partial = true
+			case "message_added":
+				recorded[e.Added] = true
 			}
 		})
 		if err != nil {
 			return err
+		}
+		messages, err := t.run.Additions(t.Root)
+		t.warn(err)
+		for _, r := range messages {
+			if r.Status == "queued" {
+				t.added[r.Addition.ID] = &addition{run: r, recorded: recorded[r.ID]}
+			} else {
+				t.joined = append(t.joined, r.Addition.ID)
+			}
 		}
 	}
 	return t.closeItems(ctx, "interrupted")
@@ -74,6 +86,11 @@ func (t *chatTurn) history(parent context.Context) (agent.ChatEvent, error) {
 		return agent.ChatEvent{}, nil
 	}
 	turn := page.Turns[0]
+	for _, id := range turn.Added {
+		if err := t.join(ctx, id); err != nil {
+			return agent.ChatEvent{}, err
+		}
+	}
 	e := turn.Result
 	if turn.NativeTurn != t.run.Turn || e.NativeTurn != t.run.Turn || e.Session.ID != t.run.Session || e.Parent != "" {
 		return agent.ChatEvent{}, nil
@@ -105,6 +122,14 @@ func (t *chatTurn) reconcile(ctx context.Context) error {
 		} else if e.Kind != "" {
 			return t.event(ctx, e)
 		}
+	}
+	if len(t.added) > 0 {
+		if err := t.warning(ctx, "The agent may already have read a message that is still in the queue."); err != nil {
+			return err
+		}
+	}
+	if err := t.release(ctx); err != nil {
+		return err
 	}
 	return t.commit(ctx, botrun.Fact{Kind: "lost"})
 }

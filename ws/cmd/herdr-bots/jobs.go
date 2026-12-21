@@ -84,7 +84,7 @@ func (c *cli) request(args []string) error {
 		fs.IntVar(&req.Item, "item", 0, "worker's item number")
 		repeated(fs, "file", "file to attach (repeatable)", &files)
 		fs.BoolVar(&req.Fresh, "fresh", false, "continue from the journal in a new agent session")
-		fs.StringVar(&choice.Agent, "agent", "", "switch Home Chat to this agent when the message is next")
+		fs.StringVar(&choice.Agent, "agent", "", "switch the chat to this agent when the message is next, in Home Chat also the bot")
 		fs.StringVar(&choice.Model, "model", "", "model for -agent (empty for the agent's default)")
 		fs.StringVar(&choice.Effort, "effort", "", "effort for -agent (empty for the agent's default)")
 		fs.Func("text", "message", func(s string) error { text = &s; return nil })
@@ -99,7 +99,7 @@ func (c *cli) request(args []string) error {
 	}
 	set := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
-	if (set["conversation"] || set["message-id"]) && (set["item"] || req.Conversation == "" || strings.TrimSpace(req.MessageID) == "") {
+	if (b.Project != "" || set["conversation"] || set["message-id"]) && (set["item"] || req.Conversation == "" || strings.TrimSpace(req.MessageID) == "") {
 		return bot.ArgumentError("use -conversation and -message-id together, without -item")
 	}
 	if set["item"] && (req.Item < 1 || set["via"]) {
@@ -140,28 +140,54 @@ func (c *cli) request(args []string) error {
 	return c.queue(b, req, files...)
 }
 
-// waiting edits or withdraws a message the agent has not taken yet.
+// waiting changes messages the agent has not taken yet, hands one to the running turn or resumes a paused queue.
 func (c *cli) waiting(args []string) error {
-	if len(args) == 0 || args[0] != "edit" && args[0] != "rm" {
-		return bot.ArgumentError("expected queue edit or rm")
+	if len(args) == 0 || !slices.Contains([]string{"edit", "rm", "move", "now", "resume"}, args[0]) {
+		return bot.ArgumentError("expected queue edit, rm, move, now or resume")
 	}
-	edit := args[0] == "edit"
-	c.cmd += " " + args[0]
+	sub := args[0]
+	c.cmd += " " + sub
 	fs := c.flags()
 	conversation := fs.String("conversation", "", "conversation ID")
-	message := fs.String("message-id", "", "message ID")
-	var text *string
-	if edit {
+	var message, before, text *string
+	var a botrun.Address
+	if sub != "resume" {
+		message = fs.String("message-id", "", "message ID")
+	}
+	switch sub {
+	case "edit":
 		fs.Func("text", "new text", func(s string) error { text = &s; return nil })
+	case "now":
+		fs.StringVar(&a.Run, "run", "", "running run ID")
+		fs.IntVar(&a.Attempt, "attempt", 0, "active attempt number")
+	case "move":
+		before = fs.String("before", "", "ID of the message to go before (empty for the end of the queue)")
 	}
 	b, err := c.load(fs, args[1:], 0)
 	if err != nil {
 		return err
 	}
-	if *conversation == "" || *message == "" || edit && (text == nil || strings.TrimSpace(*text) == "") {
-		return bot.ArgumentError("queue needs -conversation, -message-id and, for edit, a non-empty -text")
+	if *conversation == "" || message != nil && *message == "" {
+		return bot.ArgumentError("queue " + sub + " needs -conversation and, except for resume, -message-id")
 	}
-	if err = botrun.EditQueued(c.ctx, b, *conversation, *message, text); err == nil {
+	if sub == "edit" && (text == nil || strings.TrimSpace(*text) == "") {
+		return bot.ArgumentError("queue edit needs a non-empty -text")
+	}
+	if sub == "now" && (a.Run == "" || a.Attempt < 1) {
+		return bot.ArgumentError("queue now needs -run and -attempt of the running turn")
+	}
+	switch sub {
+	case "now":
+		a.Bot, a.Conversation = b.ID, *conversation
+		err = daemon.Add(c.ctx, c.root, a, *message)
+	case "resume":
+		err = daemon.ResumeQueue(c.ctx, c.root, b, *conversation)
+	case "move":
+		err = botrun.MoveQueued(c.ctx, b, *conversation, *message, *before)
+	default:
+		err = botrun.EditQueued(c.ctx, b, *conversation, *message, text)
+	}
+	if err == nil {
 		c.wake()
 	}
 	return c.output(map[string]bool{"ok": true}, err, "OK")
@@ -170,20 +196,14 @@ func (c *cli) waiting(args []string) error {
 func (c *cli) queue(b bot.Bot, req botrun.Request, files ...string) error {
 	req.Bot, req.Profile, req.UUID, req.Now = b.ID, b.Agent, bot.UUID(), time.Now()
 	if req.Job == "" || req.Job == "run" {
-		id, err := daemon.ResolveConversation(c.ctx, c.root, b, req.Conversation)
+		chat, err := daemon.ResolveConversation(c.ctx, c.root, b, req.Conversation)
 		if err != nil {
 			return err
 		}
-		if req.Choice != nil {
-			main, err := daemon.ResolveConversation(c.ctx, c.root, b, "")
-			if err != nil {
-				return err
-			}
-			if id != main {
-				return bot.ArgumentError("this chat keeps the agent of its automation")
-			}
+		if req.Choice != nil && chat.Dedicated {
+			return bot.ArgumentError("this chat keeps the agent of its automation")
 		}
-		req.Conversation = id
+		req.Conversation = chat.ID
 	}
 	return c.enqueue(b, req.Queue().Run, files...)
 }
@@ -230,7 +250,49 @@ func runLines(runs []botrun.Summary) []string {
 	return lines
 }
 
+// conversation creates a chat or changes which one is Home Chat or who answers in it.
+func (c *cli) conversation(sub string, args []string) error {
+	c.cmd += " " + sub
+	if fromTool() {
+		return errOwner
+	}
+	fs := c.flags()
+	var id string
+	var profile agent.Profile
+	if sub != "new" {
+		fs.StringVar(&id, "conversation", "", "conversation ID")
+	}
+	if sub == "set" {
+		fs.StringVar(&profile.Agent, "agent", "", "agent that answers in this chat")
+		fs.StringVar(&profile.Model, "model", "", "model (empty for the agent's default)")
+		fs.StringVar(&profile.Effort, "effort", "", "effort (empty for the agent's default)")
+	}
+	b, err := c.load(fs, args, 0)
+	if err != nil {
+		return err
+	}
+	if sub != "new" && id == "" || sub == "set" && profile.Agent == "" {
+		return bot.ArgumentError("chats main needs -conversation, chats set also needs -agent")
+	}
+	switch sub {
+	case "new":
+		id, err = daemon.NewConversation(c.ctx, c.root, b)
+	case "main":
+		err = daemon.SelectMain(c.ctx, c.root, b, id)
+	case "set":
+		err = daemon.SelectAgent(c.ctx, c.root, b, id, profile)
+	}
+	if err != nil {
+		return err
+	}
+	c.wake()
+	return c.output(map[string]string{"bot": b.ID, "conversation": id}, nil, id)
+}
+
 func (c *cli) chats(args []string) error {
+	if len(args) > 0 && slices.Contains([]string{"new", "main", "set"}, args[0]) {
+		return c.conversation(args[0], args[1:])
+	}
 	if len(args) > 0 && args[0] == "show" {
 		c.cmd += " show"
 		fs := c.flags()
@@ -281,6 +343,13 @@ func (c *cli) chats(args []string) error {
 	}
 	chats, err := botjournal.List(c.root, b, *all, c.warn)
 	var lines []string
+	for _, row := range chats.Conversations {
+		line := row.At.Format(time.RFC3339) + "\t" + row.ID + "\t" + row.Agent + "\t" + row.Title
+		if row.Main {
+			line += "\tHome Chat"
+		}
+		lines = append(lines, line)
+	}
 	for _, row := range chats.Sessions {
 		lines = append(lines, row.At.Format(time.RFC3339)+"\t"+row.Session)
 	}

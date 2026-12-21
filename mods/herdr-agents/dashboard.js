@@ -3,11 +3,13 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import * as fs from "fs/promises";
-import { agents, openOverlay, run, shared, window } from "herdr";
+import { agents, openOverlay, run, setShared, shared, window } from "herdr";
 import { STATUSES, bySpace, dayKey, durations, parseLog, placeName, span } from "./activity.js";
 import { settingsDialog } from "./catalog.js";
 import { cli, fetchLimits, fetchMachineLimits, reachable } from "./cli.js";
+import { VIEW } from "./nav.js";
 import { LOG_DIR } from "./panel.js";
+import { Sessions } from "./sessions.js";
 import { compact, money, summarize, tokensOf, withMachines } from "./stats.js";
 import { FOUND, LIMITS, MACHINE_LIMITS, MACHINE_STALE_INTERVALS, SETTINGS, hasPlanLimits, machineExtras, machineProviders, problem, seriesSlot, shownHere, usageSettings } from "./usage.js";
 import { button, iconButton, note, spinner, tabs } from "./ui.js";
@@ -35,6 +37,7 @@ export class Dashboard {
     this.loading = false;
     this.events = [];
     this.at = null;
+    this.sessions = new Sessions();
     if (!live) return;
     this.reload(cx);
     cx.timer.every(60_000, (cx) => {
@@ -70,22 +73,21 @@ export class Dashboard {
     });
   }
 
-  render(t) {
-    const now = Date.now();
+  render(t, cx) {
+    const now = Date.now(), page = shared(VIEW) === "sessions" ? "sessions" : "activity";
     return v_flex().id("activity").size_full().bg(t.background).text_size(13).text_color(t.foreground).overflow_y_scrollbar()
       .child(v_flex().w_full().max_w(1200).mx_auto().px(24).py(18).gap(18)
         .child(h_flex().gap(12).items_center()
-          .child(div().text_size(17).font_semibold().child("Agent activity"))
+          .child(tabs(t, "activity-page", [{ id: "activity", label: "Activity" }, { id: "sessions", label: "Sessions" }], page, (id) => setShared(VIEW, id)))
           .child(div().flex_1())
-          .when(this.loading, (el) => el.child(spinner(t)))
-          .child(note(t, this.at ? `updated ${new Date(this.at).toLocaleTimeString()}` : ""))
-          .child(iconButton(t, "activity-refresh", "↻", "Refresh", (_e, cx) => { this.reload(cx); cx.spawn(async () => fetchLimits({ force: true })); cx.spawn(async () => fetchMachineLimits({ force: true })); }))
+          .when(page === "sessions" && this.sessions.loading, (el) => el.child(spinner(t)))
+          .when(page === "activity" && this.loading, (el) => el.child(spinner(t)))
+          .child(note(t, page === "activity" && this.at ? `updated ${new Date(this.at).toLocaleTimeString()}` : ""))
+          .child(iconButton(t, "activity-refresh", "↻", "Refresh", (_e, cx) => { if (page === "sessions") return this.sessions.load(cx); this.reload(cx); cx.spawn(async () => fetchLimits({ force: true })); cx.spawn(async () => fetchMachineLimits({ force: true })); }))
           .child(iconButton(t, "activity-settings", "mods/workspace-chrome/settings.svg", "Agents settings",
             () => openOverlay(settingsDialog("usage")))))
-        .child(this.limits(t, now))
-        .child(this.agentsNow(t, now))
-        .child(this.today(t, now))
-        .child(this.tokenSection(t)));
+        .children(page === "sessions" ? [this.sessions.render(t, cx, provider)]
+          : [this.limits(t, now), this.agentsNow(t, now), this.today(t, now), this.tokenSection(t)]));
   }
 
   limits(t, now) {

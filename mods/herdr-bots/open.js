@@ -1,8 +1,9 @@
-import { layout, openOverlay, run, setShared, shared, terminals } from "herdr";
+import { layout, openOverlay, panes, run, setShared, shared, spaces, terminals } from "herdr";
 import { botView } from "./area.js";
 import { root } from "./cli.js";
 import { BLOCKS, KEYS, MODS } from "./contracts.js";
 import { navigate, onMain, spaceFocus } from "./navigation.js";
+import { chatTab } from "./project.js";
 import { choose, KEYS as PANEL, matches, remove, tabId, terminalOwner } from "./state.js";
 
 export const botTabs = () => /** @type {any[]} */ (shared(KEYS.botsTabs) ?? []);
@@ -19,6 +20,16 @@ export function openBot(target) {
 
 export function openChat(b, conversation) {
   openBot({ owner: b.id, title: b.name, conversation });
+}
+
+/** @param {{ project: string, chats: { id: string, agent: string, title: string }[] }} b */
+export function openProject(b, conversation) {
+  const entries = /** @type {Record<string, any>} */ (shared(KEYS.botsProjects) ?? {});
+  const pane = panes().find(p => entries[p.pane]?.conversation === conversation);
+  const space = pane && spaces().find(s => s.tabs.some(t => t.id === pane.tab));
+  if (space) return onMain(["space.select", { id: space.id }], ["tab.select", { id: pane.tab }], ["pane.focus", { pane: pane.pane }]);
+  const chat = b.chats.find(c => c.id === conversation);
+  if (chat) onMain(["tab.new", chatTab({ space: spaces().find(s => s.active)?.id, folder: b.project, agent: chat.agent, conversation, title: chat.title })]);
 }
 
 export function openFile(bot, title) {

@@ -66,6 +66,9 @@ func (p *codexProcess) historyTurn(ctx context.Context, t codexTurn) (HistoryTur
 			if entry.TurnID != t.ID {
 				return HistoryTurn{}, errors.New("history item does not match turn")
 			}
+			if entry.Item.Type == "userMessage" && entry.Item.ClientID != "" {
+				row.Added = append(row.Added, entry.Item.ClientID)
+			}
 			e := entry.Item.event(false, &answer)
 			if e.Kind != "" {
 				e.Session, e.NativeTurn = p.session, t.ID

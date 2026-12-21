@@ -2,7 +2,7 @@ import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { closeOverlay, exec, keys, machines, openOverlay, panes, props, run, setShared, shared, spaces, window } from "./herdr.js";
 import { coreMachines, DEFAULT_COLOR, PALETTE, markFill, place, makeProject, openRepos } from "./spaces.js";
-import { newTaskDialog, openTaskDialog, wsPlace, WS_SPACES } from "./dialogs.js";
+import { newTaskDialog, openTaskDialog, updateDialog, wsPlace, WS_SPACES } from "./dialogs.js";
 
 export function formatShortcut(keys, mac) {
   const labels = mac
@@ -62,6 +62,7 @@ export class SidebarMenu {
     this.colors = false;
     this.focus = cx.focus_handle();
     this.focus.focus();
+    if (options.menu === "machine") return;
     if (options.menu !== "space") {
       this.scroll = ScrollHandle.new();
       cx.spawn(async cx => {
@@ -105,6 +106,16 @@ export class SidebarMenu {
         },
       })),
       { label: "Add machine", icon: "plus", action: () => { close(); run("mod.open", { name: "machine-add" }); } },
+      { label: "Manage machines", icon: "settings", action: () => { close(); run("app.settings", { section: "machines" }); } },
+    ];
+  }
+
+  // A machine header's menu: what herdr-tools does for that machine.
+  machineItems() {
+    const { machine } = this.options;
+    const close = () => closeOverlay(props().overlay);
+    return [
+      { label: "Check for updates…", icon: "check", action: () => { close(); openOverlay(updateDialog({ machine })); } },
       { label: "Manage machines", icon: "settings", action: () => { close(); run("app.settings", { section: "machines" }); } },
     ];
   }
@@ -157,7 +168,7 @@ export class SidebarMenu {
   }
 
   render(t) {
-    const menu = this.options.menu === "space" ? this.spaceItems() : this.machines();
+    const menu = this.options.menu === "space" ? this.spaceItems() : this.options.menu === "machine" ? this.machineItems() : this.machines();
     const group = shared(WS_SPACES)?.[this.options.space]?.group;
     const selected = (group ? shared("project.colors")?.[group] : shared("space.colors")?.[this.options.space]) ?? DEFAULT_COLOR;
     return v_flex().id("sheet-side-menu").track_focus(this.focus).w_full().min_h(0).p(5).bg(t.popover).text_size(12.8)

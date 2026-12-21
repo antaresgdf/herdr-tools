@@ -32,7 +32,7 @@ type chatAdapter struct {
 	starting    chan struct{}
 	blockAnswer bool
 	capable     atomic.Bool
-	lost        atomic.Bool
+	lost, deaf  atomic.Bool
 	refuse      atomic.Pointer[string]
 }
 
@@ -52,14 +52,14 @@ func (a *chatAdapter) Start(ctx context.Context, l agent.Launch) (agent.Process,
 		return nil, &agent.Diagnosis{Stage: "open", Code: "resume_failed", Message: "no such session"}
 	}
 	p := &chatCLI{Launch: l, adapter: a, ctx: ctx, events: make(chan agent.ChatEvent, 64), inputs: make(chan agent.Input, 4),
-		answers: make(chan string, 4), interrupt: make(chan string, 4), exit: make(chan struct{}), closed: make(chan struct{})}
+		added: make(chan [2]string, 4), answers: make(chan string, 4), interrupt: make(chan string, 4), exit: make(chan struct{}), closed: make(chan struct{})}
 	p.session = l.Resume
 	if p.session.ID == "" {
 		p.session = agent.SessionRef{Agent: l.Profile.Agent, ID: "s-" + l.ConversationID, Provider: "local"}
 	}
 	opened := agent.ChatEvent{Kind: agent.Opened, Actual: l.Profile}
 	if a.capable.Load() {
-		opened.Diagnosis = &agent.Diagnosis{Stage: "ready", Capabilities: []string{"image"}}
+		opened.Diagnosis = &agent.Diagnosis{Stage: "ready", Capabilities: []string{"image", "add"}}
 	}
 	p.emit(opened)
 	a.launches <- p
@@ -82,6 +82,7 @@ type chatCLI struct {
 	events               chan agent.ChatEvent
 	inputs               chan agent.Input
 	answers, interrupt   chan string
+	added                chan [2]string
 	exit, closed         chan struct{}
 	once                 sync.Once
 	hang, stopped, group atomic.Bool
@@ -110,6 +111,13 @@ func (p *chatCLI) History(ctx context.Context, ref agent.SessionRef, turn, curso
 	return agent.HistoryPage{}, errors.New("no history")
 }
 func (p *chatCLI) Send(in agent.Input) error { p.inputs <- in; return nil }
+func (p *chatCLI) Add(_ context.Context, id string, in agent.Input) error {
+	p.added <- [2]string{id, in.Message}
+	if p.adapter.deaf.Load() {
+		return agent.ErrNotTaken
+	}
+	return nil
+}
 func (p *chatCLI) Answer(id string, answers map[string][]string) error {
 	p.answers <- id
 	if p.adapter.blockAnswer {

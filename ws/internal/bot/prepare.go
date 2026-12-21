@@ -71,6 +71,9 @@ func (b Bot) PrepareChat() error {
 		if !current.Trusted() {
 			return ErrTrust
 		}
+		if current.Project != "" {
+			return nil
+		}
 		if _, err := current.GeneratedHooks(true); err != nil {
 			return err
 		}

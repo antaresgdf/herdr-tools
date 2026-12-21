@@ -21,11 +21,11 @@ panel and the **Files** button in the tab row.
   - *Files* — the tree of the shown space's working folder: a ws task or project, otherwise a git repository,
     otherwise the folder. Folders first, names in natural order (`file2` before `file10`), a chain of single
     folders on one row (`src/main/java`). Color is the git status (a dot for a folder); files from `.gitignore`
-    are dimmed (the eye in the header hides them). A dot marks an unsaved file, a red number LSP errors. The
-    editor's active file is expanded and selected. Click — a preview tab, double click or Enter — a regular
-    tab. Arrows, Enter, Space, F2, ⌘⌫. Right click: open, open to the side, new file or folder (the name
-    `a/b.go` creates folders), find in folder, open a terminal, reveal in Finder (on Linux — open the folder),
-    copy path, rename, move to Trash (with confirmation).
+    are dimmed (the eye in the header hides them). A dot marks an unsaved file, a red number LSP errors, a number of another color
+    warnings. The editor's active file is expanded and selected. Click — a preview tab, double click or Enter — a
+    regular tab. Arrows, Home, End, Enter, Space, F2, ⌘⌫ or Delete. Right click: open, new file or folder (the
+    name `a/b.go` creates folders), find in folder, open a terminal, reveal in Finder (on Linux — open the folder;
+    only in a space on this computer), copy path, copy relative path, rename, move to Trash (with confirmation).
   - *Search* — project search through ripgrep: `.gitignore` is respected, dotfiles are searched, `.git` is not.
     Match case (Aa), whole word (ab), regex (.*), include/exclude filters. Searches as you type.
   - *Problems* — errors and warnings of the language servers for open files.
@@ -79,7 +79,7 @@ panel and the **Files** button in the tab row.
 | ⌘K Enter | keep the preview open |
 | ⌘P, ⌃G, ⇧⌘O, ⌘T | Quick Open: file, line, symbol in file, symbol in project |
 | ⌘F / ⌥⌘F, ⌘G / ⇧⌘G | find / replace, next / previous |
-| ⇧⌘F | project search (with the selected text). Bot files use a separate local search field |
+| ⇧⌘F | project search (with the selected text; outside the editor too). Bot files use a separate local search field |
 | F12, ⌘F12, ⇧F12 | definition, implementations, all references; ⌘-click — definition |
 | F2 | rename symbol |
 | ⌘K ⌘I | description of the symbol under the cursor |
@@ -126,10 +126,12 @@ replace a key you already bound to something else without asking you.
   `.editorconfig`: indentation, `trim_trailing_whitespace`, `insert_final_newline`; without it the indentation is
   guessed from the file.
 - Up to 2 MB — editing with syntax colors; up to 7 MB — read-only without colors; larger — does not open.
+  An image over 5 MB is not shown, in its tab or in the preview.
 - Herdr's `EditorState` gives the syntax colors. It has no TypeScript grammar: TS uses the JavaScript grammar.
 - Herdr shows images only from its own folder: the mod copies them to `~/.config/herdr-app/data/code/images/`.
 - Diagrams: Herdr's Markdown view shows no images, so the preview draws the text between diagrams as separate
-  views and each diagram as an image. `herdr-tools diagram` renders a block on this computer with
+  views and each diagram as an image. A line of nothing but images (`![alt](src)`) shows them the same way; an
+  image by a web address is not fetched. `herdr-tools diagram` renders a block on this computer with
   [merman](https://github.com/Latias94/merman) (Mermaid without a browser) to SVG with the text as outlines.
   The SVGs (and the browser's pages) are cached in `~/.config/herdr-app/data/code/diagrams/` by source, look and renderer version (a new
   merman draws them anew); a diagram unused for 30 days leaves the cache. `herdr-tools diagram -out` writes each
@@ -149,11 +151,13 @@ replace a key you already bound to something else without asking you.
   no cursor coordinates. Errors are in the status bar and Problems; the symbol description is above the status bar.
 - Find in file selects a match but does not highlight all of them at once. No project-wide replace.
 - Diagrams: only ` ```mermaid ` (or `~~~mermaid`) blocks at the start of a line; one in a blockquote stays code.
-  A selection does not run across a diagram. merman's look can differ from Mermaid's in a browser. Its Linux
+  A block over 100 KB is not rendered. A selection does not run across a diagram. merman's look can differ from Mermaid's in a browser. Its Linux
   build needs glibc 2.39 (Ubuntu 24.04, Debian 13) and a system font (Fontconfig).
 - Full screen draws PNGs, not the SVG: Herdr draws an SVG at its drawn size and draws nothing for a very large
   one (a 2423×7671 diagram at 100% on a Retina screen), while it scales a PNG. `herdr-tools diagram -png`
   draws a backdrop of the whole diagram (4096 px on its longer side) that every gesture moves and scales, and,
   once a gesture stops, the part on screen at the zoom (`-region`, about 0.1 s), from merman's SVG with real
   text. The PNGs are drawn for a Retina screen.
-- Project search results arrive all at once when ripgrep finishes.
+- Project search results arrive all at once when ripgrep finishes. It stops at 5000 matches, 500 per file, and
+  skips files over 4 MB.
+- A folder in the tree shows its first 3000 entries.

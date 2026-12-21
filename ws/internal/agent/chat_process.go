@@ -44,6 +44,9 @@ func (l Launch) attemptEnv() map[string]string {
 	if l.HistoryOnly {
 		return nil
 	}
+	if l.Project { // The agent must not answer its own permission cards.
+		return map[string]string{"HERDR_BOT_BG": "chat"}
+	}
 	return map[string]string{
 		"HERDR_BOT_ID": l.BotID, "HERDR_CONVERSATION_ID": l.ConversationID,
 		"HERDR_RUN_ID": l.RunID, "HERDR_ATTEMPT": strconv.Itoa(l.Attempt),
@@ -246,7 +249,7 @@ func (p *chatProcess) end(e ChatEvent) {
 }
 
 // interrupt asks the agent to stop. Silence ends the group after five seconds.
-func (p *chatProcess) interrupt(name, turn string, frame any) error {
+func (p *chatProcess) interrupt(name, turn string, frames func() []any) error {
 	p.mu.Lock()
 	if p.finished || p.stop != nil || turn == "" || p.turn != turn {
 		p.mu.Unlock()
@@ -262,5 +265,13 @@ func (p *chatProcess) interrupt(name, turn string, frame any) error {
 		}
 	})
 	p.mu.Unlock()
-	return p.write(frame)
+	// Whatever was being written has gone first, so the frames may refer to it.
+	p.writer.Lock()
+	defer p.writer.Unlock()
+	for _, frame := range frames() {
+		if err := json.NewEncoder(p.in).Encode(frame); err != nil {
+			return err
+		}
+	}
+	return nil
 }

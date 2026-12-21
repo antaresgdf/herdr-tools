@@ -66,7 +66,8 @@ agent clears both. **Overview** and **Memory** save each confirmed choice.
 
 Click the bot's name for its page. **Settings…** → **Overview** has **Open chat**, **Show in Finder**,
 **Open SOUL.md**, **Open MEMORY.md** and **Open AGENTS.md**. Put lasting instructions in `SOUL.md`.
-Bots regenerates `AGENTS.md` before each turn. Changes to **Session defaults** apply from the next message.
+Bots regenerates `AGENTS.md` before each turn. Changes to **Session defaults** apply to new chats and separate runs.
+Home Chat follows them from the next message. Other existing chats keep their own agent and model.
 You can make the same change [in the chat](#agent-and-model). Resuming an interrupted run keeps its original profile.
 For Claude Code, **Open .mcp.json** opens the bot's MCP configuration in the editor. If missing,
 Bots creates it in the bot home with an empty `mcpServers` object.
@@ -77,7 +78,8 @@ In **New bot…**, pick a template and check **Requirements** before clicking **
 After fixing a problem, click **Retry**. You can also check with `herdr-bots templates`.
 Check sign-in separately with `herdr-bots doctor -agent codex` or `herdr-bots doctor -agent claude`.
 Sign in before the trial. You can also create a bot from a terminal, for example
-`herdr-bots new -name Brief -agent codex -template standup brief`. Finish setup in Home Chat.
+`herdr-bots new -trust -name Brief -agent codex -template standup brief`. `-trust` is your consent, like **Trust**
+in the form. Finish setup in Home Chat.
 
 | Template | What to specify in Home Chat and what you need | What it does |
 |---|---|---|
@@ -92,7 +94,8 @@ If a check fails, fix the problem and ask the bot to repeat the trial.
 
 ## Home Chat and tabs
 
-**Open chat** returns to the bot's main conversation. **Chats** lists live terminals of workers and past runs.
+**Open chat** returns to the bot's main conversation. **Chats** lists its [conversations](#several-chats), live
+terminals of workers and past runs.
 Click a past entry to read its journal.
 **Chats** and `chats -all` group scheduled runs skipped before input by rule and reason.
 Each group keeps a count and the latest run. Open it to see that run's details.
@@ -123,7 +126,20 @@ opens them by path. PNG, JPEG, GIF and WebP files up to 3 MiB also go inside the
 images. Pasting a picture from the clipboard isn't supported.
 
 Messages waiting for the current turn are listed above the field. Edit one in place or remove it until the bot
-takes it. Automations that run in Home Chat use the same queue and never touch your draft.
+takes it. **Move up** changes the order. Automations that run in Home Chat use the same queue and never touch your draft.
+
+**Send now** hands a waiting message to the agent in the middle of its turn. The agent reads it at its next step, and
+the message then shows inside that turn. Until then it stays in the queue. If the turn ends first, the message
+becomes the next one as usual. When it arrives during the final answer, the agent answers again and that last answer
+counts. The button is available when both requests are yours and both answers stay in the chat.
+Requests with replies in Telegram or Inbox get separate turns. So do messages that switch agents, start
+a new session or wait behind an automation or a question.
+
+After you stop a turn, and after an error, messages that already wait stay put: the list says **Paused**.
+This holds the whole queue of that chat, including Telegram messages and automations. **Resume** lets it go on. So
+does a new message in the window, and it goes first. **Resume** also appears when only automations are waiting.
+A restart of Bots keeps the pause. With an empty queue, the next request starts at once.
+Waiting for a plan limit is not a pause.
 
 When the agent asks something, the question takes the place of the field. Pick an option with the mouse or a
 digit, or type your own answer. Questions come one at a time and the answers go together. Your draft returns
@@ -143,6 +159,20 @@ Switching back starts another fresh session, since the old one knows nothing of 
 
 If the current agent is signed out, pick another one and it switches right away. If the agent can no longer
 open its saved session, **Continue from history** repeats your last message in a new one with the same excerpt.
+
+### Several chats
+
+**New chat** in **Chats** or in the **⋯** menu starts another conversation with the same bot. Chats work at the same
+time, each with its own queue, draft, agent session and history. The bot's folder, memory, skills and items are shared.
+A chat is named after its first message. An unused new chat opens again instead of making a second one.
+
+One of them is Home Chat: Telegram messages and automations that run in the chat come there, and **Open chat** opens it.
+**Use as Home Chat** in the **⋯** menu moves this role. Messages that already wait stay in the old chat. If
+one of them switches the agent, send or remove it first.
+
+Home Chat uses the bot's agent. In any other chat the choice under the field applies to that chat only.
+Two chats edit the same bot folder, so changes made at the same time can share one entry in file history. **Undo**
+then takes back both.
 
 ### Tabs
 
@@ -177,6 +207,35 @@ Navigation keys return to the space. [Editor keys](code.md#keys-in-the-editor) a
 where ⌘T searches for a symbol. The palette also has **Bots: Show panel**, **Bots: New bot…**,
 **Bots: Open chat…** and **Bots: Inbox**.
 
+## Chat in a project folder
+
+A chat with Claude Code or Codex needs no bot. In the **+** menu of a space click the agent, or **Chat** next to it.
+**Terminal** starts the same agent in a terminal, as before. The chat opens as a tab of the space and works in the
+folder of the focused terminal, otherwise in the space's folder. It uses the window described [above](#read-the-conversation):
+the same queue, files, questions and choice of agent. It has no memory, items, automations, Inbox or Telegram. The agent
+reads the folder's own `CLAUDE.md` or `AGENTS.md`, settings and MCP servers.
+
+Before the first message in a folder click **Allow and start**. Hooks and MCP servers of that folder may then run.
+
+The control next to the agent's name sets permissions for every chat in the folder, from the next message:
+
+| Choice | What the agent does |
+|---|---|
+| **Ask first** (default) | Follows its own settings and asks in the chat before it acts. The card shows the command or the change |
+| **Full permissions** | Runs commands and edits files without a sandbox or approval prompts, as bots do |
+
+**Allow** applies once. **Allow for this turn** and **Always allow** name the rule under the button, and the agent saves a permanent
+rule in its own settings. What needs no question is up to those settings: an agent you already let run freely
+in a terminal runs freely here.
+
+The tab takes the title of the chat unless you named it. It shows a spinner while the agent works, a red dot when it
+waits for you and a blue one when an answer came while you were elsewhere. Closing the tab doesn't stop the agent. **New chat** and
+**Earlier chats** in the **⋯** menu open other chats of the folder in tabs of their own.
+
+Chats run on this computer only. In a space on another machine the menu starts a terminal. Pi has no chat.
+A worktree is another folder, so it has its own chats and permissions. Conversations are kept like those of bots, for 90 days.
+There is no button to delete them earlier.
+
 ## Messages and files
 
 Write in the chat to get the answer there. To get a result in **Inbox**, send a request
@@ -198,7 +257,10 @@ in place, give its full local path. For a file back, ask the bot to attach it. B
 from the journal.
 
 Home Chat handles queued requests in order, including after a restart. `herdr-bots queue edit` and
-`herdr-bots queue rm` change a message that still waits.
+`herdr-bots queue rm` change a message that still waits, `queue move` changes its place, `queue now` hands it to the
+running turn and `queue resume` ends a pause. `herdr-bots chats new`, `chats main` and `chats set` create a chat, make
+it Home Chat and pick its agent. `send -conversation ID -message-id KEY` writes to the specified chat and keeps
+the answer there. Both flags are required for project chats. Reusing the same key in that chat sends no duplicate.
 
 ## Items and questions
 
@@ -228,7 +290,8 @@ herdr-bots item comment -bot scout -text 'Use this outline.' -file outline.md 1
 ### Workers
 
 In Home Chat, ask the bot to delegate coding on an open item. Specify the folder, allowed changes and checks.
-The bot saves the assignment in a file. Only its terminal can run `herdr-bots work start -item N -cwd DIR -spec-file FILE`.
+The bot saves the assignment in a file and runs `herdr-bots work start -item N -cwd DIR -spec-file FILE` during its own turn.
+The command works nowhere else.
 The worker runs in a separate terminal in an existing local folder outside the bot home, usually
 a `ws` task. It uses the project's task agent by default. If that profile is missing or cannot run a worker,
 pass `-agent KEY` with the `worker` role from `ws agent ls -json`.
@@ -506,14 +569,16 @@ plain-text conversations. Keep the data folder private.
 | Under that folder | Contents |
 |---|---|
 | `bots/<slug>/` | Bot home, instructions, memory, skills, `bot.json` and `automations.json` |
+| `bots/p-<hash>/` | `bot.json` of a [project folder with chats](#chat-in-a-project-folder): its path and permissions. Nothing is written to the project itself |
 | `state/bots/<uuid>/` | Private state, daily `journal/` files (90 days), `files.git/` history without an expiry, tidy-up copies |
 | `state/items/`, `state/inbox.jsonl`, `state/inbox.acked` | Items, Inbox cards and read marks without an expiry |
 | `state/runs/` | Runs and attachment copies for at least 30 days after completion. For grouped skips, 30 days from the latest skip |
 
-The daemon keeps a run longer while its own dedicated terminal remains, a related card is unread or delivery is pending.
+Only workers get terminals. Chats and other runs have none.
+The daemon keeps a run longer while its worker terminal remains, a related card is unread or delivery is pending.
 For a Telegram question, it also keeps the run until you answer, the question changes, the item closes or you disconnect.
-Event keys expire after 14 days. The daemon can remove an idle or finished run terminal 24 hours after
-both completion and the last turn, unless a pending run or an open item still needs it. Home Chat stays open.
+Event keys expire after 14 days. The daemon can remove an idle or finished worker terminal 24 hours after
+both completion and the last turn, unless a pending run or an open item still needs it.
 Workers also keep their terminals for at least 24 hours after the item closes unless you stop them.
 
 **Settings…** → **Overview** → **Delete bot…** → **Delete bot** stops that bot's terminals and background
@@ -521,7 +586,7 @@ work, disconnects Telegram and moves its home to the Trash. It permanently delet
 items, runs, attachments and Inbox entries for that bot. Save what you need first.
 
 If deletion stops partway through, `state/bots/<uuid>.removed/` stays in place until cleanup finishes.
-The daemon retries at startup and every 30 seconds. Cleanup skips malformed Inbox lines with a warning.
+The daemon retries at startup and every 30 seconds. Cleanup drops malformed Inbox lines with a warning.
 If an item or the Inbox file cannot be read, check the path in the error. To retry immediately,
 run `herdr-bots rm -bot UUID -yes` with the original UUID.
 

@@ -15,8 +15,14 @@
 начнёт слушать (до 10 с). Один экземпляр на пользователя и релиз: файл состояния
 `$XDG_STATE_HOME/herdr-tools/lspd-<версия>.json` (по умолчанию `~/.local/state/herdr-tools/lspd-<версия>.json`;
 herdr-tools задаёт `HERDR_TOOLS_LSPD_NAME`) с `{port, token, pid}`; живость проверяется подключением. `connect`
-печатает порт и токен работающего демона, не запуская нового; `serve` — сам демон (на другой машине — в терминале hc). `herdr-tools lsp stop` останавливает,
+печатает `{"running": true, "port", "token"}` работающего демона или `{"running": false}`, не запуская нового;
+`serve` — сам демон (на другой машине — в терминале hc). `herdr-tools lsp stop` останавливает,
 `herdr-tools lsp status` печатает состояние серверов JSON. Без Node (пакет `node`) `ensure` выходит с кодом 3.
+
+Для другой машины мод запускает на этом компьютере `herdr-tools lsp remote -on МАШИНА`: он запускает там демон,
+если тот не работает, пробрасывает к нему локальный порт через ssh-соединение hc и печатает `{"port", "token"}`
+для этого порта. Код 5 — у hc нет ssh-соединения с машиной (она через `--via`): языковых серверов там нет;
+код 6 — релиза, который используется здесь, нет на машине.
 
 Демон слушает только `127.0.0.1`. Подключение: `ws://127.0.0.1:<port>/?token=<token>`;
 без верного токена — отказ (HTTP 401). Демон выходит через 10 минут без клиентов.
@@ -31,7 +37,7 @@ herdr-tools задаёт `HERDR_TOOLS_LSPD_NAME`) с `{port, token, pid}`; жи�
 |---|---|---|---|
 | `open` | запрос | `{path, languageId, text}` | `{server, root}` или `null`, если для языка нет сервера |
 | `change` | уведомление | `{path, text}` | — |
-| `save` | уведомление | `{path, text}` | — |
+| `save` | уведомление | `{path, text?}` | — |
 | `close` | уведомление | `{path}` | — |
 | `definition`, `typeDefinition`, `implementation` | запрос | `{path, line, character}` | `Location[]` |
 | `references` | запрос | `{path, line, character, includeDeclaration}` | `Location[]` |
@@ -56,6 +62,7 @@ herdr-tools задаёт `HERDR_TOOLS_LSPD_NAME`) с `{port, token, pid}`; жи�
   (`$/cancelRequest`); отменённый получает ошибку `-32800`. Ответ сервера с `ContentModified`
   (`-32801`) передаётся клиенту как ошибка с тем же кодом.
 - Таймаут запроса — 15 с (ошибка `-32803`, `RequestFailed`).
+- Неизвестный метод — ошибка `-32601`; неверные параметры — `-32602`.
 - `changes` (`rename`, `applyCodeAction`) применяются по порядку. Путь может встретиться несколько
   раз: правки каждой записи относятся к тексту после предыдущих. Внутри записи правки относятся
   к одному тексту и не пересекаются, как `TextEdit[]` в LSP. Создание, переименование и удаление
@@ -70,7 +77,7 @@ herdr-tools задаёт `HERDR_TOOLS_LSPD_NAME`) с `{port, token, pid}`; жи�
   сначала уточняется через `codeAction/resolve`, если сервер это умеет. Затем берётся его `edit`;
   если у действия есть команда (или это голая `Command`), демон выполняет `workspace/executeCommand`
   и добавляет после `edit` все `workspace/applyEdit`, присланные сервером во время команды
-  (сервер получает `{applied: true}`). Мод применяет результат к открытым редакторам или на диск и
+  (сервер получает `{applied: true}`). Команда у сервера без `executeCommandProvider` — `-32601`. Мод применяет результат к открытым редакторам или на диск и
   дальше шлёт `change`/`save` как обычно. Неизвестный `id` — `-32602`, выключенное действие
   (`disabled`) — `-32803`. `workspace/applyEdit` вне `applyCodeAction` получает
   `{applied: false, failureReason}`.
@@ -80,11 +87,11 @@ herdr-tools задаёт `HERDR_TOOLS_LSPD_NAME`) с `{port, token, pid}`; жи�
 - `{"method": "diagnostics", "params": {"path", "items": [{range, severity, message, source?, code?}]}}` —
   каждому клиенту, при каждом `publishDiagnostics`. Подключившийся клиент сразу получает все
   текущие диагностики.
-  Серверы без `publishDiagnostics` (TypeScript 7 отвечает только на `textDocument/diagnostic`) демон
-  опрашивает сам: после `open` и `change` (пауза 200 мс) и по `workspace/diagnostic/refresh`. Клиент получает
+  Серверы с `diagnosticProvider` (TypeScript 7 отвечает только на `textDocument/diagnostic`) демон
+  ещё и опрашивает сам: после `open` и `change` (пауза 200 мс) и по `workspace/diagnostic/refresh`. Клиент получает
   те же сообщения `diagnostics`; закрытый файл такого сервера получает пустой список.
-- `{"method": "status", "params": {"servers": [{name, root, state, message?}]}}` — при смене
-  состояния сервера и сразу после подключения; `state`: `starting`, `ready`, `restarting`, `failed`, `stopped`,
+- `{"method": "status", "params": {"servers": [{name, root, state, message?, package?}]}}` — при смене
+  состояния сервера и сразу после подключения, если у демона есть серверы; `state`: `starting`, `ready`, `restarting`, `failed`, `stopped`,
   `missing` (пакет сервера не установлен; поле `package` — что ставить).
 
 ## Серверы
@@ -109,8 +116,10 @@ herdr-tools задаёт `HERDR_TOOLS_LSPD_NAME`) с `{port, token, pid}`; жи�
 `formatting`, `codeAction` с `codeActionLiteralSupport` (`quickfix`, `refactor`, `refactor.extract`,
 `refactor.inline`, `refactor.rewrite`, `source`, `source.organizeImports`, `source.fixAll`),
 `isPreferredSupport`, `disabledSupport`, `dataSupport`, `resolveSupport: {properties: ["edit"]}`,
-`workspace.applyEdit`, `workspaceEdit.documentChanges` без `resourceOperations`),
-`initialized`, затем документы. Падение: перезапуск с паузой 1, 2, 4… до 30 с и повторным
-открытием документов; пять падений за 3 минуты — `failed`. Сервер без открытых документов
-15 минут — `shutdown` + `exit`. Запросы сервера к клиенту (`workspace/configuration`,
-`client/registerCapability`, `window/workDoneProgress/create`) получают пустые корректные ответы.
+`workspace.applyEdit`, `workspaceEdit.documentChanges` без `resourceOperations`,
+`workspace.diagnostics.refreshSupport`), `initialized`, затем документы. Падение: перезапуск с паузой 1, 2,
+4 или 8 с (по числу падений за последние 3 минуты) и повторным открытием документов; пять падений за 3 минуты —
+`failed`. Сервер без открытых документов 15 минут — `shutdown` + `exit`. Запросы сервера к клиенту
+(`workspace/configuration`, `client/registerCapability`, `client/unregisterCapability`,
+`window/workDoneProgress/create`) получают пустые корректные ответы; `workspace/workspaceFolders` получает
+папку корня; любой другой запрос — `-32601`.

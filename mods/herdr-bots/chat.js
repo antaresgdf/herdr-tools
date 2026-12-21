@@ -1,39 +1,37 @@
 import { div, svg } from "gpui-kit";
-import { h_flex, Popover, ScrollHandle, TextareaState, TextView, v_flex } from "gpui-base";
-import { home, readTextFile, run, setShared, shared, window } from "herdr";
-import { activeChat as active, feed, selectedChat, snapshotFile } from "./button.js";
+import { h_flex, Popover, Scrollbar, ScrollHandle, TextareaState, TextView, v_flex } from "gpui-base";
+import { home, readTextFile, run, setShared, shared, spaces, window } from "herdr";
+import { activeChat, feed, owner, selectedChat, snapshotFile } from "./button.js";
 import { answer, botModels, cli, desktop, root, runDoctor, runFile } from "./cli.js";
 import { attach, composer, queue } from "./composer.js";
 import { MODS } from "./contracts.js";
-import { botTabs, dialog } from "./open.js";
+import { onMain } from "./navigation.js";
+import { botTabs, dialog, openChat, openProject } from "./open.js";
 import { sameProfile } from "./agents.js";
 import { Picker, pill } from "./picker.js";
+import { chatTab, uuid } from "./project.js";
 import * as question from "./question.js";
-import { explain, failure, KEYS as PANEL, resetTime, stamp, tabId } from "./state.js";
+import { agentNames, chatStates, chatTitle, explain, failure, KEYS as PANEL, resetTime, stamp, tabId } from "./state.js";
 import { attempt, questionKey, readPage, summary, transcript, turnTitle } from "./transcript.js";
 import { button, iconButton, note, spinner, split } from "./ui.js";
 import { avatar, card, clip, doctorReport, dot, icon, link, row, trust } from "./widgets.js";
 
-const states = {
-  checking: "Checking setup", trust: "Needs permission", waiting_login: "Sign in required", unsupported: "Chat unavailable",
-  queued: "Queued", question: "Needs you", stopping: "Stopping", draining: "Finishing",
-  waiting_limit: "Usage limit reached", reconciling: "Checking progress", interrupted: "Interrupted",
-  error: "Needs attention", stopped: "Daemon stopped",
-};
-const names = { codex: "Codex", claude: "Claude Code", pi: "Pi" };
 const PREFETCH = 600;
-const taken = "The bot has already taken this message.";
+const taken = "The agent has already taken this message.";
 const column = () => v_flex().w_full().max_w(760).min_w(0).px(20).flex_none();
-const bottom = s => s.offset().y + s.viewport_size().height >= s.content_size().height - 2;
+// Distances as in Orca: a few pixels of rounding still count as the end,
+// and the jump to the latest shows only while more is below.
+const END = 4, JUMP = 48;
+const away = s => Math.max(0, s.content_size().height - s.viewport_size().height - s.offset().y);
+const geometry = s => ({ y: s.offset().y, content: s.content_size().height, view: s.viewport_size().height });
 const address = tab => ["-bot", tab.owner, "-conversation", tab.conversation];
 const target = s => ["-run", s.run, "-attempt", String(s.attempt)];
 // set needs empty values to drop an earlier model, send starts from the agent's defaults.
 const profileFlags = ({ agent, model, effort }, all = false) => ["-agent", agent,
   ...all || model ? ["-model", model ?? ""] : [], ...all || effort ? ["-effort", effort ?? ""] : []];
-const uuid = () => "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => {
-  const n = Math.floor(Math.random() * 16);
-  return (c === "x" ? n : n & 3 | 8).toString(16);
-});
+// Where a conversation shows: the view of the bot area, which its tabs share.
+// A chat in a space's tab has a host of its own.
+const area = { id: selectedChat, active: activeChat, refresh: () => feed.chat?.refresh() };
 
 function unread(id, value) {
   if (feed.unread.has(id) === value) return;
@@ -58,6 +56,9 @@ export class Conversation {
   version = 0;
   filled = 0;
   follow = true;
+  jump = false;
+  seen = null;
+  draft = false;
   truncated = false;
 
   doctor(cx, fix = false) {
@@ -73,14 +74,20 @@ export class Conversation {
     cx.notify();
   }
 
-  constructor(tab) {
+  constructor(tab, host = area) {
     this.tab = tab;
+    this.host = host;
     this.id = tabId(tab);
-    this.input = TextareaState.new({ placeholder: `Message ${tab.title}…` });
+    this.input = TextareaState.new({ placeholder: `Message ${tab.project ? "the agent" : tab.title}…` });
     this.input.set_auto_grow(2, 12);
     this.input.on("focus", (_e, cx) => { this.typing = true; cx.notify(); });
     this.input.on("blur", (_e, cx) => { this.typing = false; cx.notify(); });
-    this.input.on("change", (_e, cx) => { this.version++; cx.notify(); });
+    // Only the send button follows the text. Drawing the whole feed per key costs a long chat its frames.
+    this.input.on("change", (_e, cx) => {
+      this.version++;
+      const draft = !!this.input.value().trim();
+      if (draft !== this.draft) { this.draft = draft; cx.notify(); }
+    });
   }
 
   page(through, before, after) {
@@ -107,9 +114,9 @@ export class Conversation {
       this.through = page.through;
       this.truncated ||= page.truncated;
       this.events.push(...page.events);
-      for (const e of page.events) if (e.event === "message") this.pending.delete(e.messageId);
+      for (const e of page.events) if (["message", "message_added"].includes(e.event)) this.pending.delete(e.messageId);
     }
-    if (!s) throw new Error("Waiting for the bot’s status. Your conversation is saved.");
+    if (!s) throw new Error("Waiting for the Bots daemon. Your conversation is saved.");
     const q = s.questions?.[0];
     if (this.question && (!q || this.question.key !== questionKey({ ...s, ...q }))) this.clearQuestion();
     if (q && !this.question && this.stopping !== attempt(s)) {
@@ -149,9 +156,32 @@ export class Conversation {
     if (changed || old?.revision !== s.revision) this.received();
   }
 
+  // New output keeps the reader where they are. Only their own scrolling decides following.
   received() {
-    this.follow = bottom(this.scroll);
-    unread(this.id, !this.follow || active() !== this.id);
+    unread(this.id, !this.follow || this.host.active() !== this.id);
+  }
+
+  // Following ends only when the reader scrolls up through a feed that kept its size,
+  // and comes back when they reach the end again (Orca's nextFollowingEnd).
+  watch(cx) {
+    const now = geometry(this.scroll), was = this.seen;
+    this.seen = now;
+    if (!was || !now.view) return;
+    const left = now.content - now.view - now.y;
+    if (this.follow) {
+      if (was.content === now.content && was.view === now.view && now.y < was.y && left > END) this.leave();
+    } else if (left <= END && left <= was.content - was.view - was.y) this.rejoin();
+    const jump = !this.follow && away(this.scroll) > JUMP;
+    if (jump !== this.jump) { this.jump = jump; cx.notify(); }
+  }
+
+  leave() {
+    this.follow = false;
+  }
+
+  rejoin() {
+    this.follow = true;
+    unread(this.id, false);
   }
 
   earlier(cx) {
@@ -195,6 +225,8 @@ export class Conversation {
   }
 
   deliver(cx, request) {
+    // The owner's own message brings the feed to its end at once, not when the CLI answers.
+    this.rejoin();
     this.sending = true;
     this.sendError = this.actionError = "";
     cx.spawn(async cx => {
@@ -209,8 +241,6 @@ export class Conversation {
         if (this.version === request.version && this.input.value() === text) this.input.set_value("");
         if (!fresh) this.files = this.files.filter(path => !files.includes(path));
         if (sameProfile(this.pick, pick)) this.pick = null;
-        this.follow = true;
-        this.received();
       } catch (e) {
         // A withdrawn message keeps its ID, so the same text needs a new one.
         this.retry = e.code === 4 ? null : request;
@@ -238,37 +268,78 @@ export class Conversation {
   saveEdit(cx) {
     const { messageId } = this.editing, text = this.input.value();
     if (!text.trim()) return;
-    this.change(cx, messageId, "edit", text);
+    this.change(cx, "edit", ["-message-id", messageId, "-text", text], text);
     this.cancelEdit(cx);
   }
 
-  withdraw(cx, q) { this.change(cx, q.messageId, "rm"); }
+  withdraw(cx, q) { this.change(cx, "rm", ["-message-id", q.messageId]); }
 
-  change(cx, messageId, action, text = "") {
+  move(cx, q, before) { this.change(cx, "move", ["-message-id", q.messageId, "-before", before.messageId]); }
+
+  // The running turn takes the message, unless it ends first.
+  sendNow(cx, q) { this.change(cx, "now", ["-message-id", q.messageId, ...target(this.snapshot)]); }
+
+  // Messages held after a stop or failure go on in their order.
+  proceed(cx) { this.change(cx, "resume", []); }
+
+  change(cx, action, args, text = "") {
     this.actionError = "";
     cx.spawn(async cx => {
-      try { await cli("queue " + action, ...address(this.tab), "-message-id", messageId, ...text ? ["-text", text] : []); }
+      try { await cli("queue " + action, ...address(this.tab), ...args); }
       catch (e) {
         this.actionError = e.code === 4 ? taken : failure(e);
         // The refused text goes back to the owner, ahead of the draft.
         if (text && !this.editing) this.input.set_value([text, this.input.value()].filter(v => v.trim()).join("\n\n"));
       }
-      if (selectedChat() === this.id) feed.chat?.refresh();
+      this.reread();
       cx.notify();
     });
   }
+
+  reread() { if (this.host.id() === this.id) this.host.refresh(); }
 
   stopped() { return feed.stopped; }
 
   halting() { return this.stopping === attempt(this.snapshot); }
 
-  agentName(key) { return this.picker?.name(key) ?? names[key] ?? key; }
+  agentName(key) { return this.picker?.name(key) ?? agentNames[key] ?? key; }
 
-  bot() { return feed.status?.bots.find(b => b.id === this.tab.owner); }
+  bot() { return owner(this.tab.owner); }
 
   main() { return this.bot()?.mainConversation === this.tab.conversation; }
 
-  // Home Chat follows the bot's own agent. A separate run keeps its own.
+  title() {
+    return chatTitle(this.bot()?.chats.find(c => c.id === this.tab.conversation) ?? { main: this.main(), title: this.snapshot?.title });
+  }
+
+  create(cx) {
+    const { project } = this.tab;
+    if (project) return onMain(["tab.new", chatTab({ space: spaces().find(s => s.active)?.id, folder: project, agent: this.profile().agent })]);
+    this.command(cx, async () => {
+      const { conversation } = await cli("chats new", "-bot", this.tab.owner);
+      openChat(this.bot() ?? { id: this.tab.owner, name: this.tab.title }, conversation);
+    });
+  }
+
+  // The other chats of a folder. One without a title was never used.
+  others() { return this.tab.project ? this.bot()?.chats.filter(c => c.title && c.id !== this.tab.conversation) ?? [] : []; }
+
+  permissions() { return this.bot()?.permissions ?? this.snapshot?.diagnosis.permissions; }
+
+  permit(cx, value) { this.command(cx, () => cli("project set", "-bot", this.tab.owner, "-permissions", value)); }
+
+  promote(cx) { this.command(cx, () => cli("chats main", ...address(this.tab))); }
+
+  command(cx, task) {
+    this.actionError = "";
+    cx.spawn(async cx => {
+      try { await task(); } catch (e) { this.actionError = failure(e); }
+      this.host.refresh();
+      cx.notify();
+    });
+  }
+
+  // Home Chat follows the bot's own agent. Any other chat keeps its own.
   profile() {
     const s = this.snapshot, queued = lastOf(s?.queue ?? [], q => q.choice)?.choice;
     return queued ?? (this.main() ? this.bot()?.agent : null) ?? s?.profile ?? this.bot()?.agent;
@@ -279,14 +350,10 @@ export class Conversation {
     this.pick = sameProfile(profile, current) ? null : profile;
     // Without access to the current agent a message cannot carry the pick.
     if (!this.pick || !["waiting_login", "unsupported"].includes(this.state())) return cx.notify();
-    this.actionError = "";
-    cx.spawn(async cx => {
-      try {
-        await cli("set", "-bot", this.tab.owner, ...profileFlags(profile, true));
-        this.pick = null;
-      } catch (e) { this.actionError = failure(e); }
-      feed.chat?.refresh();
-      cx.notify();
+    this.command(cx, async () => {
+      await (this.main() ? cli("set", "-bot", this.tab.owner, ...profileFlags(profile, true))
+        : cli("chats set", ...address(this.tab), ...profileFlags(profile, true)));
+      this.pick = null;
     });
   }
 
@@ -305,7 +372,7 @@ export class Conversation {
 
   control(cx, action, q = null) {
     const s = this.snapshot;
-    if (selectedChat() !== this.id || this.busy === action) return;
+    if (this.host.id() !== this.id || this.busy === action) return;
     let task;
     if (action === "answer") {
       if (q !== this.question || q.sent || this.error || feed.stopped || this.stopping === attempt(s)) return;
@@ -336,17 +403,17 @@ export class Conversation {
         this.actionError = e.code === 4 ? "This request has already closed." : failure(e);
       }
       if (this.busy === action) this.busy = "";
-      if (selectedChat() === this.id) feed.chat?.refresh();
+      this.reread();
       cx.notify();
     });
   }
 }
 
-export class Chat {
+export class ChatView {
   conversations = new Map();
+  host = area;
 
   constructor(cx) {
-    feed.chat = this;
     this.asking = cx.focus_handle();
     cx.bind_keys([
       { context: "BotMessage", keystroke: "enter", action: "BotSend" },
@@ -361,7 +428,6 @@ export class Chat {
 
   close() {
     this.timer?.cancel();
-    if (feed.chat === this) feed.chat = null;
     for (const c of this.conversations.values()) {
       c.clearQuestion();
       c.input.release();
@@ -374,11 +440,11 @@ export class Chat {
     const c = this.current;
     if (!c) return;
     // A window that is just opening counts as hidden. Read once it shows.
-    if (c.reading || active() !== c.id) { this.dirty = true; return; }
+    if (c.reading || this.host.active() !== c.id) { this.dirty = true; return; }
     this.dirty = false;
     c.reading = true;
     cx.spawn(async cx => {
-      const current = () => this.current === c && active() === c.id, asked = c.question;
+      const current = () => this.current === c && this.host.active() === c.id, asked = c.question;
       try {
         await c.update(current);
         // The question replaces the composer, so it takes over the keyboard and gives it back.
@@ -398,7 +464,9 @@ export class Chat {
   // Between snapshots only the turn's clock moves and older messages load ahead of the reader.
   tick(cx) {
     const c = this.current;
-    if (!c || active() !== c.id) return;
+    if (!c || this.host.active() !== c.id) return;
+    // The scrollbar and the keyboard move the feed without a wheel event.
+    c.watch(cx);
     const draft = c.main() && !c.editing && feed.messages.get(c.tab.owner);
     if (draft) {
       feed.messages.delete(c.tab.owner);
@@ -417,21 +485,36 @@ export class Chat {
     }
   }
 
+  focus() { this.current.input.focus(); }
+
   select(tab, cx) {
     const id = tabId(tab);
-    if (!this.conversations.has(id)) this.conversations.set(id, new Conversation(tab));
+    if (!this.conversations.has(id)) this.conversations.set(id, new Conversation(tab, this.host));
     this.current = this.conversations.get(id);
-    this.current.input.focus();
+    this.focus();
     if (!this.timer) this.timer = cx.timer.every(80, cx => {
-      if (!selectedChat()) {
+      if (!this.host.id()) {
         this.timer.cancel();
         this.timer = this.current = null;
-      } else if (!window()?.visible) this.dirty = true;
+      } else if (!this.host.active()) this.dirty = true;
       else if (this.dirty) this.reload(cx);
       else this.tick(cx);
     });
     this.reload(cx);
     cx.notify();
+  }
+}
+
+// The chats of bots, in the bot area.
+export class Chat extends ChatView {
+  constructor(cx) {
+    super(cx);
+    feed.chat = this;
+  }
+
+  close() {
+    super.close();
+    if (feed.chat === this) feed.chat = null;
   }
 
   render(t, cx) {
@@ -444,79 +527,124 @@ export class Chat {
       else this.current = null;
       return div().size_full().bg(t.background);
     }
-    const b = c.bot() ?? { id: tab.owner, name: tab.title };
-    const s = c.snapshot ?? {}, state = c.state();
-    const rows = transcript(c.events, s, c.pending);
-    const info = diagnosis(t, c);
-    const centered = !rows.length && (state === "trust" || state === "waiting_login");
-    const asking = c.question && !c.question.closed && !feed.stopped && !c.error;
-    const scroll = v_flex().id("feed-" + id).flex_1().min_h(c.report || asking ? "40%" : 0).items_center().overflow_y_scrollbar().track_scroll(c.scroll)
-      .on_mouse_down("left", () => { c.follow = false; })
-      .on_scroll_wheel((_e, cx) => {
-        c.follow = false;
-        cx.timer.after(40, cx => {
-          if (active() === id && bottom(c.scroll)) { c.follow = true; unread(id, false); cx.notify(); }
-        });
-      });
-    let index = 0;
-    if (c.older) {
-      scroll.child(row().h(40).child(c.historyError ? button(t, "older", "Couldn’t load earlier messages. Retry", (_e, cx) => { c.historyError = ""; c.earlier(cx); })
-        : c.loading ? spinner(t) : div()));
-      index++;
-    }
-    if (c.truncated) { scroll.child(note(t, "Some earlier messages are unavailable.")); index++; }
-    if (centered) {
-      scroll.child(column().flex_1().justify_center().py(16).child(info));
-      index++;
-    } else if (!rows.length && !c.error && ["checking", "idle", "running"].includes(state)) {
-      scroll.child(column().flex_1().justify_center().items_center().gap(10).pt(60).child(avatar(t, b).size(44).rounded(12).text_size(20))
-        .child(div().text_size(16).font_semibold().child(b.name))
-        .child(note(t, state === "idle" ? "Send a message to get started." : "Preparing your conversation…")));
-      index++;
-    }
-    const latest = lastOf(rows, r => r.event === "final");
-    for (const r of rows) {
-      const key = rowKey(r);
-      if (c.anchor?.key === key) {
-        // Overlap a viewport-sized spacer with the previous first row.
-        const { height, y } = c.anchor;
-        const shift = y - 40;
-        scroll.child(div().flex_none().h(height).mt(shift).mb(-height - shift));
-        c.scroll.scroll_to_item(index++);
-      }
-      const block = column().pt(r.event === "message" ? 16 : r.event === "turn" ? 0 : 10).child(message(t, r, c, r === latest));
-      if (r === rows.at(-1)) block.id("last-" + id).on_size_change((_size, cx) => {
-        if (c.follow && !bottom(c.scroll)) { c.scroll.scroll_to_item(index); cx.notify(); }
-      });
-      scroll.child(block);
-      index++;
-    }
-    scroll.child(div().flex_none().h(20));
-    if (c.anchor) c.follow = false;
-    if (c.follow) c.scroll.scroll_to_item(index);
-    c.anchor = null;
-    const footer = column().flex_initial().min_h(0).gap(8).pb(14).pt(6);
-    if (feed.unread.has(id)) footer.child(button(t, "latest", "New messages ↓", () => {
-      c.follow = true;
-      unread(id, false);
-    }).self_center());
-    if (info && !centered) footer.child(info);
-    if (s.warning) footer.child(note(t, explain(s.warning), t.ansi3));
-    if (c.actionError) footer.child(note(t, c.actionError, t.blocked));
-    if (c.sendError) footer.child(row().child(note(t, c.sendError, t.blocked).flex_1())
-      .when(!!c.retry, el => el.child(button(t, "retry-send", "Retry send", (_e, cx) => c.deliver(cx, c.retry), { disabled: !c.enabled() || c.sending }))));
-    footer.children([queue(t, c)].filter(Boolean));
-    footer.child(asking ? question.render(t, c.question, { handle: this.asking, submit: cx => c.control(cx, "answer", c.question), stop: cx => c.control(cx, "stop") })
-      : composer(t, c, id, agentPill(t, c, b)));
-    return v_flex().size_full().bg(t.background).text_color(t.foreground).text_size(13)
-      .on_drop((e, cx) => { attach(c, e.paths); cx.notify(); })
-      .child(header(t, c, b, state))
-      .when(!!c.doctorError, el => el.child(note(t, c.doctorError, t.blocked).px(18)))
-      .when(!!c.report, el => el.child(v_flex().id("doctor-report").flex_initial().min_h(0).overflow_y_scrollbar().px(18).py(8)
-        .child(doctorReport(t, c.report, cx => c.doctor(cx, true), !!c.checking, () => { c.report = null; }))))
-      .child(scroll)
-      .child(v_flex().items_center().flex_initial().min_h(0).child(footer));
+    return conversation(t, c, this.asking);
   }
+}
+
+export function conversation(t, c, handle) {
+  const { tab, id } = c, { active } = c.host;
+  const b = c.bot() ?? { id: tab.owner, name: tab.title, project: tab.project };
+  const s = c.snapshot ?? {}, state = c.state();
+  const rows = transcript(c.events, s, c.pending);
+  const info = diagnosis(t, c);
+  const centered = !rows.length && (state === "trust" || state === "waiting_login");
+  const asking = c.question && !c.question.closed && !feed.stopped && !c.error;
+  let index = 0, end = 0;
+  // The feed keeps to its end when the last reply grows or the composer, queue or window changes its height.
+  const pin = cx => { if (c.follow && away(c.scroll) > END) { c.scroll.scroll_to_item(end); cx.notify(); } };
+  // Long Markdown can measure zero for a frame if the chat or row changes identity.
+  const scroll = v_flex().id("feed-" + id).size_full().items_center().overflow_y_scroll().track_scroll(c.scroll)
+    .on_size_change((_size, cx) => pin(cx))
+    // A press has no direction: it leaves the end only where the feed is already away from it.
+    .on_mouse_down("left", () => { if (away(c.scroll) > END) c.leave(); })
+    .on_scroll_wheel((e, cx) => {
+      // Scrolling up leaves at once, so a growing reply does not pull the reader back down.
+      if (e.delta.y > 0 && c.scroll.offset().y > 0) c.leave();
+      cx.timer.after(40, cx => { if (active() === id) c.watch(cx); });
+    });
+  if (c.older) {
+    scroll.child(row().h(40).child(c.historyError ? button(t, "older", "Couldn’t load earlier messages. Retry", (_e, cx) => { c.historyError = ""; c.earlier(cx); })
+      : c.loading ? spinner(t) : div()));
+    index++;
+  }
+  if (c.truncated) { scroll.child(note(t, "Some earlier messages are unavailable.")); index++; }
+  if (centered) {
+    scroll.child(column().flex_1().justify_center().py(16).child(info));
+    index++;
+  } else if (!rows.length && !c.error && ["checking", "idle", "running"].includes(state)) {
+    scroll.child(column().flex_1().justify_center().items_center().gap(10).pt(60).child(avatar(t, b).size(44).rounded(12).text_size(20))
+      .child(div().text_size(16).font_semibold().child(b.name))
+      .child(note(t, state === "idle" ? "Send a message to get started." : "Preparing your conversation…"))
+      .children(c.others().length ? [v_flex().w_full().max_w(420).pt(14).gap(2).child(note(t, "Earlier chats in this folder", t.dim)).children(earlier(t, c, 5))] : []));
+    index++;
+  }
+  const latest = lastOf(rows, r => r.event === "final");
+  for (const r of rows) {
+    const key = rowKey(r);
+    if (c.anchor?.key === key) {
+      // Overlap a viewport-sized spacer with the previous first row.
+      const { height, y } = c.anchor;
+      const shift = y - 40;
+      scroll.child(div().flex_none().h(height).mt(shift).mb(-height - shift));
+      c.scroll.scroll_to_item(index++);
+    }
+    const block = column().id("row-" + id + "/" + key).pt(r.event === "message" ? 16 : r.event === "turn" ? 0 : 10)
+      .child(message(t, r, c, r === latest));
+    if (r === rows.at(-1)) block.on_size_change((_size, cx) => pin(cx));
+    scroll.child(block);
+    index++;
+  }
+  end = index;
+  scroll.child(div().flex_none().h(20));
+  if (c.anchor) c.leave();
+  // Consumed after layout, and a visible end stays put, so at the end this moves nothing.
+  if (c.follow) c.scroll.scroll_to_item(end);
+  c.anchor = null;
+  c.jump = !c.follow && away(c.scroll) > JUMP;
+  // Like Orca, the jump floats over the feed, so showing it does not change any height.
+  const feedBox = div().id("feed-area-" + id).relative().flex_1().min_h(c.report || asking ? "40%" : 80).w_full().child(scroll)
+    .child(Scrollbar.vertical("feed-" + id).absolute().inset_0())
+    .when(c.jump, el => el.child(h_flex().absolute().bottom(12).left(0).right(0).justify_center()
+      .child(h_flex().id("latest").size(32).rounded_full().justify_center().items_center().cursor_pointer().role("button")
+        .accessibility_label("Jump to latest").tooltip("Jump to latest").border_1().border_color(t.border).bg(t.popover).text_color(t.foreground)
+        .hover(h => h.bg(t.hover)).on_click((_e, cx) => { c.rejoin(); cx.notify(); })
+        .child(svg("mods/herdr-bots/arrow-down.svg").size(16)))));
+  const footer = column().flex_initial().min_h(0).gap(8).pb(14).pt(6);
+  if (info && !centered) footer.child(info);
+  if (s.warning) footer.child(note(t, explain(s.warning), t.ansi3));
+  if (c.actionError) footer.child(note(t, c.actionError, t.blocked));
+  if (c.sendError) footer.child(row().child(note(t, c.sendError, t.blocked).flex_1())
+    .when(!!c.retry, el => el.child(button(t, "retry-send", "Retry send", (_e, cx) => c.deliver(cx, c.retry), { disabled: !c.enabled() || c.sending }))));
+  footer.children([queue(t, c)].filter(Boolean));
+  footer.child(asking ? question.render(t, c.question, { handle, submit: cx => c.control(cx, "answer", c.question), stop: cx => c.control(cx, "stop") })
+    : composer(t, c, id, tab.project ? h_flex().min_w(0).gap(4).child(permissionPill(t, c)).child(agentPill(t, c, b)) : agentPill(t, c, b)));
+  return v_flex().id("chat-" + id).size_full().bg(t.background).text_color(t.foreground).text_size(13)
+    .on_drop((e, cx) => { attach(c, e.paths); cx.notify(); })
+    .child(header(t, c, b, state))
+    .when(!!c.doctorError, el => el.child(note(t, c.doctorError, t.blocked).px(18)))
+    .when(!!c.report, el => el.child(v_flex().id("doctor-report").flex_initial().min_h(0).overflow_y_scrollbar().px(18).py(8)
+      .child(doctorReport(t, c.report, cx => c.doctor(cx, true), !!c.checking, () => { c.report = null; }))))
+    .child(feedBox)
+    .child(v_flex().items_center().flex_initial().min_h(0).child(footer));
+}
+
+// Rows that open the folder's other chats, the latest first.
+function earlier(t, c, limit) {
+  return c.others().slice(0, limit).map(chat => h_flex().id("earlier-" + chat.id).px(8).py(5).gap(8).rounded(5).items_center().cursor_pointer()
+    .role("menu_item").text_size(12).hover(h => h.bg(t.hover)).on_click((_e, cx) => { c.menu = false; openProject(c.bot(), chat.id); cx.notify(); })
+    .child(div().flex_1().min_w(0).truncate().child(chatTitle(chat)))
+    .child(note(t, [agentNames[chat.agent] ?? chat.agent, stamp(chat.at)].join(" · "), t.dim).flex_none()));
+}
+
+const access = {
+  ask: ["Ask first", "The agent asks you before it acts, by its own settings. Rules you allow always are saved in them."],
+  full: ["Full permissions", "Runs commands and edits files without a sandbox or approval prompts."],
+};
+
+function permissionPill(t, c) {
+  const current = c.permissions() === "full" ? "full" : "ask", close = cx => { c.access = false; cx.notify(); };
+  const menu = () => v_flex().w(300).p(6).gap(2).rounded(10).border_1().border_color(t.border).bg(t.popover).text_color(t.foreground).text_size(12)
+    .role("radio_group").accessibility_label("Permissions")
+    .children(Object.entries(access).map(([key, [title, text]]) => v_flex().id("access-" + key).px(8).py(6).gap(2).rounded(6).cursor_pointer()
+      .role("radio_button").aria_selected(key === current).hover(h => h.bg(t.hover))
+      .on_click((_e, cx) => { if (key !== current) c.permit(cx, key); close(cx); })
+      .child(h_flex().child(div().flex_1().child(title)).when(key === current, el => el.child("✓"))).child(note(t, text))))
+    .child(note(t, "For every chat in this folder, from the next message.", t.dim).px(8).py(4));
+  return Popover.new("access-popup").anchor("bottom_right").open(!!c.access).on_open_change((open, cx) => { c.access = open; cx.notify(); })
+    .trigger(h_flex().id("access").h(26).flex_none().px(8).gap(4).rounded(7).items_center().role("button").accessibility_label("Permissions, " + access[current][0])
+      .text_size(12).text_color(current === "full" ? t.ansi3 : t.muted).cursor_pointer().hover(s => s.bg(t.hover))
+      .child(access[current][0]).child(svg(icon("chevron-down")).size(12).flex_none()))
+    .when(!!c.access, el => el.content(menu()));
 }
 
 function agentPill(t, c, b) {
@@ -526,7 +654,7 @@ function agentPill(t, c, b) {
   const known = c.picker?.catalog.model({ agent: profile.agent, model })?.name;
   const title = known ?? (model && model === s.diagnosis?.actualProfile?.model && s.diagnosis.modelName || model);
   const label = [c.agentName(profile.agent), title, effort].filter(Boolean).join(" · ");
-  return pill(t, { picker: c.picker, label, next: !!c.pick, bot: b, disabled: !c.main(),
+  return pill(t, { picker: c.picker, label, next: !!c.pick, bot: b, main: c.main(), disabled: !!s.dedicated,
     show: cx => {
       c.picker ??= new Picker(cx, args => botModels(c.bot(), args), (cx, p) => c.choose(cx, p));
       c.picker.show(cx, c.profile(), c.pick);
@@ -542,16 +670,21 @@ function header(t, c, b, state) {
     .on_click((_e, cx) => { c.menu = false; action(cx); cx.notify(); }).child(text);
   const menu = () => v_flex().w(280).p(6).gap(1).rounded(9).border_1().border_color(t.border).bg(t.popover).text_color(t.foreground).text_size(12)
     .when(!!d?.home, el => el.child(v_flex().px(8).py(5).gap(2).child(clip(d.home.replace(home() + "/", "~/")).flex_none().w_full())
-      .child(note(t, ["Full permissions", login].filter(Boolean).join(" · ")))).child(div().h(1).my(4).bg(t.border)))
-    .child(item("doctor", c.checking ? "Checking…" : "Run doctor", cx => c.doctor(cx)))
-    .child(item("settings", "Settings…", () => dialog("overview", b.id)))
-    .when(!!b.slug, el => el.child(item("reveal-home", window()?.platform === "macos" ? "Show in Finder" : "Open folder", cx =>
+      .child(note(t, [access[c.permissions() ?? "full"][0], login].filter(Boolean).join(" · ")))).child(div().h(1).my(4).bg(t.border)))
+    .child(item("new-chat", "New chat", cx => c.create(cx)))
+    .when(c.others().length > 0, el => el.child(div().h(1).my(4).bg(t.border)).child(note(t, "Earlier chats", t.dim).px(8).py(3)).children(earlier(t, c, 8)))
+    .when(!b.project && !c.main() && !!c.snapshot && !s.dedicated, el => el.child(item("promote", v_flex().gap(2).child("Use as Home Chat")
+      .child(note(t, "New Telegram messages and automations come here. The bot’s agent answers.", t.dim)), cx => c.promote(cx))))
+    .when(!b.project, el => el.child(div().h(1).my(4).bg(t.border))
+      .child(item("doctor", c.checking ? "Checking…" : "Run doctor", cx => c.doctor(cx)))
+      .child(item("settings", "Settings…", () => dialog("overview", b.id))))
+    .when(!!b.slug && !b.project, el => el.child(item("reveal-home", window()?.platform === "macos" ? "Show in Finder" : "Open folder", cx =>
       cx.spawn(async () => { try { await desktop(root() + "/bots/" + b.slug); } catch (e) { c.actionError = failure(e); } }))));
   return row().h(42).px(14).gap(8).border_b_1().border_color(t.border).child(avatar(t, b, true).size(20))
     .child(div().min_w(0).truncate().font_semibold().child(b.name))
-    .child(div().min_w(0).flex_1().truncate().text_color(t.muted).child(s.title && s.title !== b.name ? s.title : "Home Chat"))
-    .when(!!states[state], el => el.child(busy ? spinner(t) : dot(t.ansi3))
-      .child(note(t, state === "draining" && s.status === "done" ? "Finishing" : states[state])))
+    .child(div().min_w(0).flex_1().truncate().text_color(t.muted).child(c.title()))
+    .when(!!chatStates[state], el => el.child(busy ? spinner(t) : dot(t.ansi3))
+      .child(note(t, state === "draining" && s.status === "done" ? "Finishing" : chatStates[state])))
     .child(Popover.new("chat-menu").anchor("top_right").open(!!c.menu).on_open_change((open, cx) => { c.menu = open; cx.notify(); })
       .trigger(h_flex().id("chat-menu-button").size(26).justify_center().items_center().rounded(6).role("button").accessibility_label("Chat menu")
         .tooltip("Chat menu").text_color(t.muted).cursor_pointer().hover(h => h.bg(t.hover)).child("⋯"))
@@ -563,7 +696,7 @@ function diagnosis(t, c) {
   const box = card(t);
   if (state === "stopped") return box.child(row().child(clip("Bots daemon stopped").font_semibold())
     .child(button(t, "start", "Start", () => run(MODS.bots + ".start")))).child(note(t, feed.problem || "Your conversation is saved."));
-  if (state === "trust") box.child(trust(t, d.home));
+  if (state === "trust") box.child(trust(t, d.home, !!c.tab.project));
   else if (c.error) box.child(note(t, c.error, t.blocked));
   else if (state === "waiting_limit") return box.child(note(t, "Usage limit reached" + (s.resetAt ? " · Resets " + resetTime(s.resetAt) : ""), t.ansi3));
   else if (state === "error" && s.reason === "session_lost") return box.child(note(t, explain(s.reason) + " A new session gets this conversation from the journal." + (s.queue?.length ? " Waiting messages follow." : "")))
@@ -576,7 +709,7 @@ function diagnosis(t, c) {
     if (d?.action) box.child(note(t, d.action));
   }
   else return;
-  if (d?.saved) box.child(note(t, "Your bot folder is saved."));
+  if (d?.saved && !c.tab.project) box.child(note(t, "Your bot folder is saved."));
   return box.child(row().child(button(t, "retry", state === "trust" ? "Allow and start" : "Retry",
     (_e, cx) => c.control(cx, state === "trust" ? "trust" : "retry"), { kind: "primary", disabled: !!c.busy })));
 }

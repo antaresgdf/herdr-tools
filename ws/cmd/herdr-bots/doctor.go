@@ -72,6 +72,7 @@ func (c *cli) diagnose(selected bot.Bot, fix bool) error {
 	if selected.ID == "" {
 		var err error
 		bots, err = bot.List(c.root)
+		bots = slices.DeleteFunc(bots, func(b bot.Bot) bool { return b.Project != "" })
 		c.warn(err)
 	}
 	r, err := c.checkDoctor(bots)

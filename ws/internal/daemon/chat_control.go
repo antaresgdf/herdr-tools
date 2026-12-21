@@ -25,6 +25,7 @@ type control struct {
 	botrun.Address
 	Action     string              `json:"action"`
 	QuestionID string              `json:"questionId,omitempty"`
+	MessageID  string              `json:"messageId,omitempty"`
 	Answers    map[string][]string `json:"answers,omitempty"`
 	reply      chan error
 	ctx        context.Context
@@ -44,6 +45,11 @@ func Stop(ctx context.Context, root string, a botrun.Address) error {
 
 func Answer(ctx context.Context, root string, a botrun.Address, questionID string, answers map[string][]string) error {
 	return (control{Address: a, Action: "answer", QuestionID: questionID, Answers: answers}).call(ctx, root)
+}
+
+// Add hands a queued message to the running turn instead of waiting for the next one.
+func Add(ctx context.Context, root string, a botrun.Address, messageID string) error {
+	return (control{Address: a, Action: "add", MessageID: messageID}).call(ctx, root)
 }
 
 const controlTimeout = 5 * time.Second

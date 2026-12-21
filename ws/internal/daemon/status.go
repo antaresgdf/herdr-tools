@@ -13,6 +13,7 @@ import (
 
 	"herdr-tools/ws/internal/bot"
 	"herdr-tools/ws/internal/botitem"
+	"herdr-tools/ws/internal/botjournal"
 	"herdr-tools/ws/internal/botrun"
 	"herdr-tools/ws/internal/botrun/records"
 	"herdr-tools/ws/internal/hcx"
@@ -37,19 +38,20 @@ type botView struct {
 		Status      string    `json:"status,omitempty"`
 		Unavailable string    `json:"unavailable,omitempty"`
 	} `json:"tidy"`
-	Ready            bool            `json:"ready"`
-	Needs            int             `json:"needsYou"`
-	Items            []itemView      `json:"items"`
-	MainConversation string          `json:"mainConversation,omitempty"`
-	ChatState        string          `json:"chatState,omitempty"`
-	Warnings         []string        `json:"warnings,omitempty"`
-	QuestionChats    []string        `json:"questionChats,omitempty"`
-	Questions        int             `json:"questions"`
-	Action           string          `json:"action,omitempty"`
-	Waiting          []waitView      `json:"waiting"`
-	Next             *slot           `json:"next,omitempty"`
-	Error            string          `json:"error,omitempty"`
-	Workers          []botrun.Worker `json:"workers"`
+	Ready            bool              `json:"ready"`
+	Needs            int               `json:"needsYou"`
+	Items            []itemView        `json:"items"`
+	MainConversation string            `json:"mainConversation,omitempty"`
+	ChatState        string            `json:"chatState,omitempty"`
+	Chats            []botjournal.Chat `json:"chats"`
+	Warnings         []string          `json:"warnings,omitempty"`
+	QuestionChats    []string          `json:"questionChats,omitempty"`
+	Questions        int               `json:"questions"`
+	Action           string            `json:"action,omitempty"`
+	Waiting          []waitView        `json:"waiting"`
+	Next             *slot             `json:"next,omitempty"`
+	Error            string            `json:"error,omitempty"`
+	Workers          []botrun.Worker   `json:"workers"`
 }
 
 type itemView struct {
@@ -84,7 +86,7 @@ func status(t hcx.Terminal) string {
 }
 
 func (p *batch) view() botView {
-	b := botView{Info: p.Info, Ready: p.s.Ready[p.Agent.Agent], MainConversation: p.s.MainConversation}
+	b := botView{Info: p.Info, Ready: p.s.Ready[p.Agent.Agent], MainConversation: p.s.MainConversation, Chats: p.s.Chats(p.Bot)}
 	if p.Telegram.Binding != "" && p.Telegram.Binding == p.s.Telegram.Binding {
 		b.Telegram.Telegram, b.Telegram.Storage = p.Telegram, keychain.Storage()
 		b.Telegram.Request, b.source = p.s.Telegram.Request, p.s.Telegram.Source
@@ -286,6 +288,11 @@ func dropItems(bots []botView, questions bool) bool {
 		}
 		if workers := bots[j].Workers; !questions && len(workers) > 0 {
 			bots[j].Workers = workers[(len(workers)+1)/2:]
+			dropped = true
+		}
+		// The chats command still lists the ones left out here.
+		if chats := bots[j].Chats; !questions && len(chats) > 20 {
+			bots[j].Chats = chats[:20]
 			dropped = true
 		}
 		items := bots[j].Items

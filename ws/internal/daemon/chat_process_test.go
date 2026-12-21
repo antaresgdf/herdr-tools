@@ -139,6 +139,12 @@ func TestServeChatOrphan(t *testing.T) {
 	if !h.HistoryOnly || h.RunID != v.Run {
 		t.Fatal(h.Launch)
 	}
+	// Nobody knows what the interrupted turn did, so the next one waits for the owner.
+	if v := r.view(func(v chatSnapshot) bool { return v.Paused }); v.State != "error" || v.Queued != 1 || len(r.adapter.launches) > 0 {
+		t.Fatal(v)
+	}
+	check(t, ResumeQueue(t.Context(), r.Root, r.Bot, v.Conversation))
+	check(t, Wake(t.Context(), r.Root))
 	p, _ := r.next()
 	n = writes('s')
 	r.view(func(s chatSnapshot) bool { return s.Run == next.ID && writes('s') > n })

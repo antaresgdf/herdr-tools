@@ -18,9 +18,13 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
+	"herdr-tools/ws/internal/agent"
 	"herdr-tools/ws/internal/fsops"
+	"herdr-tools/ws/internal/hcx"
 	"herdr-tools/ws/internal/install"
+	"herdr-tools/ws/internal/sessions"
 	"herdr-tools/ws/internal/unlock"
 	"herdr-tools/ws/internal/version"
 )
@@ -71,6 +75,22 @@ commands:
   unlock -on MACHINE [KEY]
                         the same there, for the mods' dialog: prints the loopback port and the
                         token (JSON) with which one connection gives the passphrase
+  login -check MACHINE  connect a machine of hc machine ls if the keys here are enough; else what
+                        it can be logged in to with: the server's methods, the SSH keys here (JSON)
+  login [-key FILE [-keychain]] MACHINE
+                        log in with a key (its passphrase; -keychain keeps that in the macOS
+                        Keychain) or a password, taken as unlock -on takes it
+  update -check -on MACHINE
+                        compare a machine of hc machine ls with this computer, part by part:
+                        Herdr core, herdr-tools, the mods of Herdr there, the agents (JSON)
+  update -on MACHINE -step PART
+                        bring one part up to this computer: core (hc machine update), tools
+                        (install -on), mods (from this computer's Herdr, the ones there to a
+                        backup), or an agent's key (claude, codex: its own update command)
+  update -agents        this machine's agents: installed, version, missing flags, running (JSON)
+  update -agent KEY     run the agent's own update command here, unless it runs now
+  session-hook          what Claude Code and Codex run when a session starts (Agent activity →
+                        Sessions turns it on): names the session on its Herdr terminal
   version               the build and the API it offers the mods (JSON)
 
 Exit codes: 0 done, 1 failed, 2 usage, 3 a package is not installed, 4 fs write: the file changed,
@@ -136,6 +156,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		cmdErr = c.fs(args[1:])
 	case "unlock":
 		cmdErr = c.unlock(args[1:])
+	case "login":
+		cmdErr = c.login(args[1:])
+	case "update":
+		cmdErr = c.update(args[1:])
+	case "session-hook":
+		cmdErr = c.sessionHook()
 	case "version":
 		cmdErr = json.NewEncoder(stdout).Encode(version.Get())
 	default:
@@ -302,7 +328,99 @@ func (c *cli) uninstall(args []string) error {
 	if *version != "" {
 		return install.RemoveVersion(c.paths, *version, c.stdout)
 	}
-	return install.Uninstall(c.ctx, c.paths, c.stdout, nil)
+	if err := install.Uninstall(c.ctx, c.paths, c.stdout, nil); err != nil {
+		return err
+	}
+	return c.removeSessionHooks()
+}
+
+func (c *cli) update(args []string) error {
+	fs := c.flags("update")
+	on := fs.String("on", "", "the machine (hc machine ls) to compare or update")
+	check := fs.Bool("check", false, "with -on: compare the machine with this computer (JSON)")
+	step := fs.String("step", "", "with -on: the part to bring up to this computer: core, tools, mods, claude or codex")
+	agents := fs.Bool("agents", false, "this machine's agents (JSON)")
+	key := fs.String("agent", "", "run this agent's own update command here")
+	if err := c.parse(fs, args); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return c.usageError("update takes flags only")
+	}
+	switch {
+	case *agents && *on == "" && !*check && *step == "" && *key == "":
+		facts, err := agent.Facts(c.ctx)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(c.stdout).Encode(facts)
+	case *key != "" && *on == "" && !*check && *step == "" && !*agents:
+		spec, ok := agent.Lookup(*key)
+		if !ok {
+			return c.usageError(fmt.Sprintf("no agent %q", *key))
+		}
+		return spec.Update(c.ctx, c.stdout)
+	case *on != "" && *check != (*step != "") && !*agents && *key == "":
+		u, err := c.updater(*on)
+		if err != nil {
+			return err
+		}
+		if *step != "" {
+			return u.Step(c.ctx, *step)
+		}
+		report, err := u.Check(c.ctx)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(c.stdout).Encode(report)
+	}
+	return c.usageError("update takes -on MACHINE with -check or -step PART, or -agents, or -agent KEY")
+}
+
+func (c *cli) updater(machine string) (install.Updater, error) {
+	st, err := install.ReadState(c.paths)
+	if err != nil {
+		return install.Updater{}, err
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return install.Updater{}, err
+	}
+	return install.Updater{
+		Machine: machine, Paths: c.paths, State: st, Run: install.HC, Here: runCmd,
+		HerdrHome: install.HerdrHome(home), Pause: time.Sleep, Out: c.stdout,
+	}, nil
+}
+
+// removeSessionHooks takes back what the Sessions page put into the agents'
+// settings: the program the hooks run is gone.
+func (c *cli) removeSessionHooks() error {
+	h, err := sessions.DefaultHomes()
+	if err != nil {
+		return err
+	}
+	hooks, err := h.Hooks()
+	if err != nil {
+		return err
+	}
+	for _, hook := range hooks {
+		if !hook.On {
+			continue
+		}
+		if err := h.SetHook(c.ctx, hook.Agent, false); err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintf(c.stdout, "removed the session hook from %s\n", hook.File)
+	}
+	return nil
+}
+
+// sessionHook runs inside Claude Code and Codex. What it prints would go into
+// the conversation, so only an error is printed, to stderr, and the agent goes on.
+func (c *cli) sessionHook() error {
+	ctx, cancel := context.WithTimeout(c.ctx, 8*time.Second)
+	defer cancel()
+	return sessions.Label(ctx, hcx.Client{}, c.stdin, os.Getenv("HC_TERMINAL_ID"), os.Getppid())
 }
 
 // fs reads, stats and writes files for the editor on another machine (package fsops).

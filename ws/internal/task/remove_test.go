@@ -24,6 +24,9 @@ func TestRemoveCleanTask(t *testing.T) {
 	if exists(tk.Dir) {
 		t.Fatal("task root must be gone")
 	}
+	if exists(p.TasksDir()) {
+		t.Fatal("empty tasks folder must be gone")
+	}
 	for _, r := range p.Repos {
 		list, err := gitx.Worktrees(context.Background(), p.RepoDir(r))
 		if err != nil || len(list) != 1 {
@@ -32,6 +35,25 @@ func TestRemoveCleanTask(t *testing.T) {
 		if !hasBranch(t, p.RepoDir(r)) {
 			t.Fatalf("%s: branch must stay without -delete-branches", r)
 		}
+	}
+}
+
+func TestRemoveKeepsNonemptyTasksDir(t *testing.T) {
+	p := load(t, newFixture(t))
+	up(t, p, "T-1")
+	up(t, p, "T-2")
+	if err := Remove(t.Context(), p, "T-1", RemoveOptions{}, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	assertComplete(t, p, "T-2")
+
+	keep := filepath.Join(p.TasksDir(), ".keep")
+	testutil.WriteFile(t, keep, "mine\n")
+	if err := Remove(t.Context(), p, "T-2", RemoveOptions{Force: true}, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if !exists(keep) {
+		t.Fatal("force must keep files outside the task root")
 	}
 }
 

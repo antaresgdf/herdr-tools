@@ -52,7 +52,7 @@ func m2b(c command) {
 
 func (c command) active(b bot.Bot) {
 	c.Helper()
-	c.state("bots/"+b.ID+"/state.json", `{"mainConversation":"main"}`)
+	c.state("bots/"+b.ID+"/state.json", `{"mainConversation":"main","conversations":{"main":{"bot":"`+b.ID+`","id":"main"}}}`)
 	c.asBot(b)
 	c.create(b, botrun.Run{ID: "r_active_" + b.Slug, Bot: b.ID, Conversation: "main", Attempt: 1, Status: "running", Phase: "accepted", Agent: b.Agent})
 }

@@ -2,7 +2,7 @@
   "daemon": {
     "pid": 4182,
     "version": "0.9.1",
-    "api": 13,
+    "api": 17,
     "tickAt": "2026-12-12T11:58:30+03:00",
     "sources": {
       "herdr": {
@@ -37,6 +37,11 @@
       "setup": "done",
       "paused": false,
       "needsYou": 2,
+      "mainConversation": "c0000000-0000-4000-8000-000000000001",
+      "chats": [
+        {"id": "c0000000-0000-4000-8000-000000000001", "title": "Что нового за ночь?", "agent": "codex", "main": true, "at": "2026-12-12T11:51:00+03:00", "state": "idle"},
+        {"id": "c0000000-0000-4000-8000-000000000002", "title": "Сравни два плана миграции", "agent": "claude", "at": "2026-12-12T10:20:00+03:00", "state": "idle"}
+      ],
       "workers": [
         {
           "terminal": "t51",
@@ -148,6 +153,7 @@
       "setup": "pending",
       "paused": false,
       "needsYou": 0,
+      "chats": [],
       "workers": [],
       "waiting": [],
       "running": [],
@@ -177,6 +183,7 @@
       "setup": "done",
       "paused": false,
       "needsYou": 0,
+      "chats": [],
       "workers": [],
       "waiting": [],
       "running": [
@@ -213,6 +220,7 @@
       "setup": "done",
       "paused": true,
       "needsYou": 0,
+      "chats": [],
       "workers": [],
       "waiting": [],
       "running": [],
@@ -238,6 +246,7 @@
       "setup": "done",
       "paused": false,
       "needsYou": 0,
+      "chats": [],
       "workers": [],
       "waiting": [],
       "running": [],
@@ -271,6 +280,7 @@
       "setup": "done",
       "paused": false,
       "needsYou": 0,
+      "chats": [],
       "workers": [],
       "waiting": [],
       "running": [],
@@ -301,6 +311,7 @@
       "setup": "done",
       "paused": false,
       "needsYou": 0,
+      "chats": [],
       "workers": [],
       "waiting": [],
       "running": [],
@@ -337,6 +348,7 @@
       "setup": "pending",
       "paused": false,
       "needsYou": 0,
+      "chats": [],
       "workers": [],
       "waiting": [],
       "running": [],
@@ -366,6 +378,7 @@
       "setup": "done",
       "paused": false,
       "needsYou": 0,
+      "chats": [],
       "workers": [],
       "waiting": [],
       "running": [],

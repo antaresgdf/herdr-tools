@@ -48,6 +48,7 @@ type home struct {
 	profile                 agent.Profile
 	probing, wake           bool
 	retryProbe              time.Time
+	sides                   map[agent.Profile]*sideAccess
 	chats                   map[string]*chatSlot
 	generation              int
 	view                    botView
@@ -99,6 +100,7 @@ type batch struct {
 	launch   []*chatTurn
 	allowed  bool
 	probe    bool
+	sides    []agent.Profile // agents of separate chats to probe
 	again    bool
 	opened   hcx.Terminal
 	replaced string

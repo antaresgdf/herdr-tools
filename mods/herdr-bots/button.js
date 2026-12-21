@@ -6,22 +6,26 @@ import { cli, connectTelegram, core, root, version } from "./cli.js";
 import { BLOCKS, KEYS as AREA, MODS } from "./contracts.js";
 import { decision } from "./daemon.js";
 import { onMain } from "./navigation.js";
-import { botTabs, closeBot, dialog, openBot, openChat, showPanel } from "./open.js";
-import { failure, keyAction, KEYS, live, matches, notices, parseStatus, questionTarget, summary, tabId, waiting } from "./state.js";
+import { botTabs, closeBot, dialog, openBot, openChat, openProject, showPanel } from "./open.js";
+import { failure, keyAction, KEYS, live, liveChats, matches, notices, owners, parseStatus, questionTarget, summary, tabId, tabStates, waiting } from "./state.js";
 import { badge, dot } from "./widgets.js";
 
 // Only the revision is shared on disk. Previews stay in this mod's memory.
 export let feed = {
   status: null, error: "", problem: "", starting: false, stopped: false, terminal: "",
-  chat: null, unread: new Set(), acknowledged: new Set(), tidyOverlay: null,
+  chat: null, projects: new Set(), // the chat view of the bot area, and those in the tabs of spaces
+  unread: new Set(), acknowledged: new Set(), tidyOverlay: null,
   drafts: new Map(), messages: new Map(), // unsaved automations and texts for Home Chat, by bot
 };
 
 export function connectFeed() {
   // Herdr can reload just some copies. Bump the version when the feed shape changes.
-  const key = Symbol.for("herdr-bots.feed.v2");
+  const key = Symbol.for("herdr-bots.feed.v3");
   feed = globalThis[key] ??= feed;
 }
+
+// Who owns a chat: a bot, or the folder of a project.
+export const owner = id => feed.status && owners(feed.status).find(b => b.id === id);
 
 export const snapshotFile = tab => `chat-${tab.owner}-${tab.conversation}.json`;
 
@@ -47,15 +51,14 @@ export function activeChat(root = layout()) {
 }
 
 function dismissQuestions(root, keys) {
-  const visible = activeChat(root);
-  const key = visible && "chat_" + String(visible).replace("/", "_");
+  const visible = [activeChat(root), ...[...feed.projects].map(p => p.host.active())].filter(Boolean).map(id => "chat_" + String(id).replace("/", "_"));
   for (const [id, overlay] of questionNotices) {
-    if (id === key || keys && !keys.includes(id)) {
+    if (visible.includes(id) || keys && !keys.includes(id)) {
       closeOverlay(overlay);
       questionNotices.delete(id);
     }
   }
-  return key;
+  return visible;
 }
 
 export function command(name) {
@@ -65,8 +68,9 @@ export function command(name) {
   if (name === "inbox") return showPanel({ page: "inbox" });
   const chat = /^chat_([^_]+)_(.+)$/.exec(name);
   if (chat) {
-    const b = feed.status?.bots.find(b => b.id === chat[1]);
-    return b ? openChat(b, chat[2]) : showPanel({ page: "gone" });
+    const b = owner(chat[1]);
+    if (!b) return showPanel({ page: "gone" });
+    return b.project ? openProject(b, chat[2]) : openChat(b, chat[2]);
   }
   const item = questionTarget(name);
   if (item) return showPanel(item);
@@ -100,6 +104,15 @@ export function command(name) {
   if (action) onMain(action);
 }
 
+// The tab strip draws what a chat in a tab does now.
+export function markTabs() {
+  const entries = shared(AREA.botsProjects);
+  if (!entries || !feed.status) return;
+  const seen = new Set([...feed.projects].filter(p => p.host.active()).map(p => p.tab.conversation));
+  const next = tabStates(entries, feed.status.projects, seen);
+  if (JSON.stringify(next) !== JSON.stringify(entries)) setShared(AREA.botsProjects, next);
+}
+
 export class Button {
   constructor(cx) {
     if (checking()) return;
@@ -116,6 +129,7 @@ export class Button {
       this.watch(cx);
       this.refresh(cx, "timer");
       feed.chat?.refresh();
+      for (const p of feed.projects) p.refresh();
     });
     cx.spawn(async cx => {
       for (;;) {
@@ -155,6 +169,7 @@ export class Button {
           if (!paths.length) break;
           const all = paths.includes(this.dir);
           if (all || paths.includes(this.dir + "/status.json")) this.refresh(cx);
+          for (const p of feed.projects) if (all || p.tab && paths.includes(this.dir + "/" + snapshotFile(p.tab))) p.refresh();
           for (const tab of botTabs()) {
             if (!tab.conversation) continue;
             const changed = paths.includes(this.dir + "/" + snapshotFile(tab));
@@ -193,20 +208,22 @@ export class Button {
             const [items, workers, chats] = await Promise.all([
               cli("item list", "-bot", b.id, "-brief"), cli("work list", "-bot", b.id), cli("chats", "-bot", b.id),
             ]);
-            Object.assign(b, { items, workers, waiting: chats.runs.filter(waiting) });
+            Object.assign(b, { items, workers, chats: liveChats(chats.conversations, b), waiting: chats.runs.filter(waiting) });
           }));
+          for (const p of s.projects) p.chats = liveChats((await cli("chats", "-bot", p.id)).conversations, p);
           s = summary(s, Date.now());
         }
         feed.status = s;
         feed.error = s?.daemon.inboxError ?? "";
         if (s) {
+          markTabs();
           const seen = shared(KEYS.botsSeen) ?? [];
           const { keys, fresh } = notices(s, seen);
           const visible = dismissQuestions(layout(), keys);
           if (JSON.stringify(seen) !== JSON.stringify(keys)) setShared(KEYS.botsSeen, keys);
           markRead();
           for (const { key, ...notice } of fresh) {
-            if (key === visible) continue;
+            if (visible.includes(key)) continue;
             const overlay = notify({ ...notice, action: { name: MODS.bots + "." + key } });
             if (key.startsWith("chat_")) questionNotices.set(key, overlay);
           }
@@ -281,6 +298,7 @@ export class Button {
     const on = !findNode(root, BLOCKS.panel)?.hidden && findNode(root, BLOCKS.panelBody)?.active === BLOCKS.botsPanel;
     if (!checking()) {
       if (questionNotices.size) dismissQuestions(root);
+      markTabs();
       if (on && this.shown === false) this.refresh(cx);
       this.shown = on;
       if (feed.chat && botView(root) !== BLOCKS.botChat) feed.chat.current = null;

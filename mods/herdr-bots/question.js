@@ -1,6 +1,7 @@
 // The agent's question takes the composer's place until it is answered.
 import { div, svg } from "gpui-kit";
 import { h_flex, InputState, Scrollbar, v_flex } from "gpui-base";
+import { settings } from "herdr";
 import { button, field, iconButton, note } from "./ui.js";
 import { icon } from "./widgets.js";
 
@@ -81,7 +82,10 @@ export function render(t, q, { handle, submit, stop }) {
       .when(total > 1, el => el.child(h_flex().flex_none().items_center().child(step(-1, "chevron-left", "Previous question"))
         .child(note(t, (q.index + 1) + " of " + total)).child(step(1, "chevron-right", "Next question"))))
       .child(iconButton(t, "question-stop", "mods/herdr-bots/stop.svg", "Stop the turn", (_e, cx) => stop(cx))))
-    .when(options.length > 0, el => el.child(v_flex().relative().min_h(0).child(list)
+    // A permission shows the command or the change it is for.
+    .when(!!f.detail, el => el.child(div().id("detail-" + q.key + "-" + q.index).min_h(44).max_h(180).overflow_y_scroll().p(8).rounded(8)
+      .border_1().border_color(t.border).bg(t.background).font_family(/** @type {string} */ (settings().font_family) ?? "JetBrains Mono").text_size(12).child(f.detail)))
+    .when(options.length > 0, el => el.child(v_flex().relative().min_h(0).when(!!f.detail, el => el.flex_none()).child(list)
       .child(Scrollbar.vertical("options-" + q.key + "-" + q.index).absolute().inset_0())))
     .child(h_flex().flex_none().gap(8).items_center()
       .child(f.free || !options.length ? field(t, "answer-" + f.id, f.input, f.question || f.header).flex_1().min_w(0) : div().flex_1())

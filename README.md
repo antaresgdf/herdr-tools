@@ -48,7 +48,8 @@ Details: [ws CLI](ws/README.md), [ws-git mod](docs/ws-git.md).
 The sidebar (`sheet-side-ws`) groups spaces by `ws` project, with each task under its project and the same
 color for the whole project. A folded project shows how many spaces it hides and their most urgent agent
 status. `⚠ N` next to a project counts the `ws check` findings. You see at a glance which agent works on
-which task. Details: [docs/sidebar.md](docs/sidebar.md).
+which task. A machine from `hc machine ls` shows **Log in** when it needs a login and **Update** when it is behind
+this computer. Details: [docs/sidebar.md](docs/sidebar.md#how-it-works).
 
 ### Git without a terminal: the Repos panel
 
@@ -88,6 +89,8 @@ The `herdr-agents` mod configures agents and shows what they cost.
   OpenCode Go and GLM Coding Plan in OpenCode) under the agent list, with the time each window resets.
 - **Agent activity:** agents now, time per status today, tokens and estimated cost for 7, 30 and 90 days
   by day, model and project.
+- **Sessions:** conversations with Claude Code and Codex on every machine. Show an open one, continue a closed
+  one in its folder, or open a copy when a terminal may have it already.
 
 You see how much of the plan is left before you start one more agent. Details: [docs/agents.md](docs/agents.md).
 
@@ -96,6 +99,8 @@ You see how much of the plan is left before you start one more agent. Details: [
 Open **Bots** beside **Files** and **Repos** to give Claude Code, Codex or Pi a lasting Home Chat, memory and
 skills on this computer. Ask a bot to report on a schedule, respond to Herdr events or watch a pull request.
 Answer questions in **Needs you** and review results and nightly memory changes in **Inbox**.
+Without a bot, the **+** menu opens a [chat in a project folder](docs/bots.md#chat-in-a-project-folder) with Claude Code
+or Codex. Its agent asks before it acts, until you choose **Full permissions** for the folder.
 Start with a [template](docs/bots.md#templates), delegate coding to [workers](docs/bots.md#workers) or connect a [private Telegram chat](docs/bots.md#telegram).
 
 **Bots run with your permissions, without a sandbox or per-action approvals.** Read the
@@ -177,6 +182,13 @@ from another computer goes in beside the others and leaves a newer one in use fo
 release no mod has asked for in 30 days goes at the next install. By hand: `herdr-tools install -on <machine>`, `herdr-tools doctor -on <machine>`,
 `herdr-tools uninstall -on <machine> [-version V]`.
 
+**Update** under a machine in the sidebar brings it up to this computer. It updates Herdr core, the release in use
+here, the mods and layout of the Herdr window there, and the agents you choose. The sidebar checks each
+connected machine every hour. Right-click the machine for **Check for updates…**. A part that is newer there stays.
+Old mods go to a backup there first. By hand: `herdr-tools update -check -on <machine>` and
+`herdr-tools update -on <machine> -step core|tools|mods|claude|codex`. `make install` builds the release for the
+platforms of your machines, so they must be connected.
+
 ### Update and uninstall
 
 Update: ask the agent to add the layout again and replace the old files. The new mods name a new release and
@@ -217,8 +229,10 @@ for the permissions you give a bot.
   the release also runs `curl` or `wget`, `tar`, `shasum` or `sha256sum`; the macOS Trash runs `osascript`.
 - `herdr-agents` reads the Claude Code sign-in (Keychain on macOS, `~/.claude/.credentials.json` on Linux),
   the Codex sign-in (`~/.codex/auth.json`) and OpenCode's sign-ins (`opencode.db`) and with these tokens asks
-  `api.anthropic.com`, `chatgpt.com`, `opencode.ai` and `api.z.ai` for the plan limits, as Orca does. It reads model prices from `raw.githubusercontent.com` (LiteLLM).
+  `api.anthropic.com`, `chatgpt.com`, `opencode.ai`, `api.z.ai` and `open.bigmodel.cn` for the plan limits, as Orca does. It reads model prices from `raw.githubusercontent.com` (LiteLLM).
   Details: [docs/agents.md](docs/agents.md).
+- With the switch under **Agent activity → Sessions** on, `herdr-agents` adds one `SessionStart` hook to
+  `~/.claude/settings.json` or `~/.codex/hooks.json`. Codex notes its trust in `~/.codex/config.toml`.
 - `ws message` (the **✦ Generate** button) sends the staged diff to the provider of the commit agent.
 - The layout starts `herdr-bots` in a local `hc` terminal. Bots can run agents and shell commands,
   check plan limits and use `gh` to watch PRs. Conversations are logged in plain text.
@@ -232,7 +246,7 @@ for the permissions you give a bot.
 |---|---|---|
 | [Getting started](docs/getting-started.md) | tutorial | first project, first task, first commit |
 | [How-to guides](docs/how-to.md) | how-to | share the config, add repositories, change origin, remote machines, project agents, repair |
-| [Troubleshooting](docs/troubleshooting.md) | how-to | `herdr-tools doctor`, PATH, tasks that refuse, limits, language servers |
+| [Troubleshooting](docs/troubleshooting.md) | how-to | `herdr-tools doctor`, PATH, tasks that refuse, Update on a machine, limits, language servers |
 | [Concepts](docs/concepts.md) | explanation | projects and tasks, why a worktree per task, `ws check`, the release and its checks, clones of shipped mods |
 | [Bots](docs/bots.md) | guide | `herdr-bots` panel and CLI, trust, chats, automations, items, Inbox, memory and Undo |
 | [ws/README.md](ws/README.md) | reference | `ws` commands, `.ws.json` and `ws check` findings, plus the `herdr-agents`, `herdr-bots` and `herdr-tools` CLIs |

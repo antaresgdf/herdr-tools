@@ -140,8 +140,10 @@ The layout needs changes in three of Herdr's own mods: the sidebar, the tab row 
 Herdr's copies would break other layouts and be lost on the next Herdr update. So the layout uses copies with
 their own names:
 
-- a **clone** is the shipped mod unchanged, with its `herdr` import pointed at a small shim that adjusts three
-  functions;
+- a **clone** is the shipped mod unchanged, with its `herdr` import pointed at a small shim. The shim replaces
+  `run()` (space and tab navigation first leaves the bot area), `knownAgents()` (no turned-off agents, the default
+  agent first), `openOverlay()` (opens the clones in place of the shipped mods) and `shared()`/`setShared()` (the
+  mod's own keys move to the clone's);
 - a **fork** is a clone that herdr-tools changes further.
 
 All three are forks, including `sheet-tabs-ws` for the bot tab group.

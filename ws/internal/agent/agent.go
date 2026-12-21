@@ -55,6 +55,8 @@ type Spec struct {
 	// person's shell startup files print.
 	parse func(stdout string) (string, error)
 	help  []helpCheck
+	// updateArgs: the agent's own update command (herdr-tools update); none, it has no such command.
+	updateArgs []string
 }
 
 type helpCheck struct {
@@ -71,7 +73,7 @@ var Registry = []Spec{
 	{
 		Key: "claude", Name: "Claude Code", Program: "claude", App: "claude-code", Chat: claudeAdapter{},
 		Interactive: []Role{Worker, Task}, Writer: runClaude, Reviewer: runClaude, AutoContinue: true,
-		loginArgs: []string{"auth", "status"}, login: "claude auth login",
+		loginArgs: []string{"auth", "status"}, login: "claude auth login", updateArgs: []string{"update"},
 		signedOut: func([]byte) bool { return true },
 		modelArgs: []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
 			"--no-session-persistence", "--strict-mcp-config", "--safe-mode"},
@@ -94,7 +96,7 @@ var Registry = []Spec{
 	{
 		Key: "codex", Name: "Codex", Program: "codex", App: "codex", Chat: codexAdapter{}, WorkerFlags: codexWorkerFlags,
 		Interactive: []Role{Worker, Task}, Writer: runCodex, Reviewer: runCodex, AutoContinue: true,
-		loginArgs: []string{"login", "status"}, login: "codex login", signedOut: needsLogin.Match,
+		loginArgs: []string{"login", "status"}, login: "codex login", signedOut: needsLogin.Match, updateArgs: []string{"update"},
 		modelArgs:  []string{"app-server", "--listen", "stdio://"},
 		listModels: codexModels,
 		flags:      codexFlags,

@@ -6,6 +6,39 @@ version without a section here, and the GitHub release takes its notes from that
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-21
+
+### Added
+
+- **Update** under a machine in the sidebar brings it up to this computer: Herdr core, herdr-tools, the mods and
+  layout of the Herdr window there, and the agents you choose. The sidebar checks each connected machine every hour
+  and notifies once per new set of versions. Right-click a machine for **Check for updates…**. A part that is newer
+  there stays. The mods replaced there go to a backup first (`herdr-tools update`, API 17).
+- `make install` also builds the release for the platforms of the machines in `hc machine ls`, so Update can
+  send it. A machine that is not connected stops the build.
+- [Chat in a project folder](docs/bots.md#chat-in-a-project-folder) with Claude Code or Codex, without a bot. The **+** menu
+  offers **Chat** and **Terminal** for both. The agent asks in the chat before it acts, by its own settings, until you
+  choose **Full permissions** for the folder. The tab shows the agent, the chat's title and whether it works or waits for you.
+- **Log in** in the sidebar next to a machine that needs a login. When an SSH key of this computer is enough,
+  the machine connects at once. Otherwise a dialog offers what the server takes: a key, with its passphrase when it
+  has one, or a password. `hc machine login` in a terminal remains for a server key this computer does not know and
+  for codes. The secret is stored nowhere, except a passphrase you choose to keep in the macOS Keychain
+  (`herdr-tools login`).
+- **Sessions** in Agent activity lists conversations with Claude Code and Codex on every machine. Show an open one,
+  continue a closed one in its folder, or open a copy when a terminal may have it already. A switch per agent adds a
+  [hook](docs/agents.md#where-the-data-comes-from) that names the session on its terminal.
+- [Several chats](docs/bots.md#several-chats) with one bot. They work at the same time, each with its own queue, agent
+  and history. **Use as Home Chat** decides where Telegram and automations go.
+- **Send now** hands a waiting message to the bot in the middle of its turn. **Move up** changes the order of the queue.
+
+### Changed
+
+- `ws rm` removes the `<project>.tasks` folder when the last task leaves it empty.
+- After you stop a bot's turn, and after an error, the messages of that chat that already wait are paused, Telegram
+  and automations included. **Resume** or a new message in the window lets them go on. Earlier the next one started at once.
+- A click on Claude Code or Codex in the **+** menu, or its number key, opens a chat. **Terminal** is the button beside it.
+- The CLIs offer API 17.
+
 ## [0.10.0] - 2026-12-16
 
 ### Added
@@ -249,7 +282,8 @@ The first public release: herdr-tools as a Herdr gallery entry.
 - The code editor: files as Herdr tabs, search, Quick Open, language servers on demand.
 - Agents settings, plan limits of Claude Code and Codex, the agent activity dashboard.
 
-[Unreleased]: https://github.com/antaresgdf/herdr-tools/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/antaresgdf/herdr-tools/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/antaresgdf/herdr-tools/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/antaresgdf/herdr-tools/compare/v0.9.1...v0.10.0
 [0.9.1]: https://github.com/antaresgdf/herdr-tools/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/antaresgdf/herdr-tools/compare/v0.8.1...v0.9.0

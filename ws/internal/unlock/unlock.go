@@ -59,15 +59,27 @@ func readLine(r io.Reader) ([]byte, error) {
 // Key adds key (a file; "" for the ones ssh-add takes by itself) to this
 // machine's SSH agent, with the passphrase on stdin, a file ssh-add passes on.
 func Key(ctx context.Context, key string, stdin *os.File) error {
+	return add(ctx, "ssh-add", nil, key, stdin)
+}
+
+// KeyInKeychain is Key on macOS that also keeps the passphrase in the person's Keychain, where
+// Apple's ssh finds it after a restart when its configuration has UseKeychain yes.
+func KeyInKeychain(ctx context.Context, key string, stdin *os.File) error {
+	return add(ctx, "/usr/bin/ssh-add", []string{"--apple-use-keychain"}, key, stdin) // another ssh-add lacks the flag
+}
+
+// ErrPassphrase: ssh-add did not open the key with what it was given.
+var ErrPassphrase = errors.New("the passphrase is wrong")
+
+func add(ctx context.Context, program string, args []string, key string, stdin *os.File) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
 	}
-	var args []string
 	if key != "" {
-		args = []string{key}
+		args = append(args, key)
 	}
-	cmd := exec.CommandContext(ctx, "ssh-add", args...)
+	cmd := exec.CommandContext(ctx, program, args...)
 	cmd.Stdin = stdin
 	var said bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &said, &said
@@ -86,7 +98,7 @@ func Key(ctx context.Context, key string, stdin *os.File) error {
 	}
 	text := strings.TrimSpace(said.String())
 	if text == "" || strings.Contains(text, "Bad passphrase") || strings.Contains(text, "incorrect passphrase") {
-		return errors.New("the passphrase is wrong")
+		return ErrPassphrase
 	}
 	return errors.New(text[strings.LastIndexByte(text, '\n')+1:])
 }

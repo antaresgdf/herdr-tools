@@ -40,11 +40,19 @@ export const KEYS = Object.freeze({
   botsTabs: "bots.tabs", // [{terminal | path | owner + conversation, title}]
   botsTab: "bots.tab", // selected terminal address, local path or conversation key
   botsSpace: "bots.space", // space focus before entering the bot area
+  // Chats in the tabs of spaces: {pane: {conversation, agent, status}}.
+  botsProjects: "bots.projects",
   botsNext: "bots.next", // steps waiting for the editor's approval
   // The sidebar records each space's ws project: {spaceId: {project, task, group}}.
   wsSpaces: "ws.spaces",
   // When a project's repositories last changed (ws-git), so the sidebar checks again.
   composeChanged: "ws.compose.at",
+  // When a machine was last logged in to (ws-git), so the sidebar reads the machines again.
+  loggedIn: "ws.login.at",
   // herdr-tools installs a mod started (env.js), so the others stay quiet: {machine: ms}.
   installing: "herdr-tools.installing",
+  // What herdr-tools update -check found of each machine: {machine: Entry of
+  // machineupdate.js}. The sidebar checks and writes it; the Update dialog
+  // writes it after an update.
+  machineUpdates: "machines.updates",
 });

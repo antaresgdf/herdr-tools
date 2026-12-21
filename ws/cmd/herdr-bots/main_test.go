@@ -43,7 +43,7 @@ func TestCLI(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		test func(command)
-	}{{"arguments", arguments}, {"profiles", profiles}, {"sessions", sessions}, {"M2a", m2a}, {"M2b", m2b}, {"sign-in", signIn}, {"templates", templateCLI}, {"removal", removal}} {
+	}{{"arguments", arguments}, {"profiles", profiles}, {"sessions", sessions}, {"M2a", m2a}, {"M2b", m2b}, {"sign-in", signIn}, {"templates", templateCLI}, {"projects", projects}, {"removal", removal}} {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.test(command{T: t, bin: bin, root: filepath.Join(home, ".local/share/herdr-bots")})
 		})
@@ -110,7 +110,7 @@ func (c command) read(path string) string {
 }
 
 func arguments(c command) {
-	if got := decode[version.Info](c.T, c.ok("version")); got != version.Get() || got.API != 13 {
+	if got := decode[version.Info](c.T, c.ok("version")); got != version.Get() || got.API != 17 {
 		c.Fatal(got)
 	}
 	for _, args := range [][]string{

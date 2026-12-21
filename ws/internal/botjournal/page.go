@@ -107,9 +107,9 @@ func ReadPage(b bot.Bot, q PageRequest) (Page, error) {
 		}
 		data, _ := json.Marshal(e)
 		unavailable := false
-		if dir := map[string]string{"final": "files", "message": "input"}[e.Event]; dir != "" {
+		if dir := map[string]string{"final": "files", "message": "input", "message_added": "input"}[e.Event]; dir != "" {
 			for _, name := range e.Files {
-				if _, err := os.Stat(filepath.Join(b.State, "../../runs", e.Run, dir, name)); err != nil {
+				if _, err := os.Stat(filepath.Join(b.State, "../../runs", cmp.Or(e.Added, e.Run), dir, name)); err != nil {
 					unavailable = true
 					break
 				}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 )
 
 type codexParams struct {
@@ -15,6 +16,16 @@ type codexParams struct {
 	Item                                              codexItem
 	RequestID                                         json.RawMessage
 	Questions                                         []QuestionField
+	raw                                               json.RawMessage
+}
+
+func (p *codexParams) UnmarshalJSON(data []byte) error {
+	type plain codexParams
+	if err := json.Unmarshal(data, (*plain)(p)); err != nil {
+		return err
+	}
+	p.raw = slices.Clone(data)
+	return nil
 }
 
 type codexTurn struct {
@@ -26,13 +37,14 @@ type codexTurn struct {
 }
 
 type codexItem struct {
-	ID, Type, Phase, Text, Status, Command, AggregatedOutput, Tool string
-	ExitCode                                                       *int
-	Changes                                                        []FileChange
+	ID, ClientID, Type, Phase, Text, Status, Command, AggregatedOutput, Tool string
+	ExitCode                                                                 *int
+	Changes                                                                  []FileChange
 }
 
 type codexQuestion struct {
 	id       json.RawMessage
+	approval *codexApproval // nil for the agent's own question
 	event    ChatEvent
 	answered bool
 }
@@ -55,7 +67,18 @@ func (p *codexProcess) Answer(id string, answers map[string][]string) error {
 	}
 	q.answered = true
 	p.mu.Unlock()
+	if q.approval != nil {
+		return p.write(params{"id": q.id, "result": q.approval.answer(answers["0"][0])})
+	}
 	return p.write(params{"id": q.id, "result": params{"answers": result}})
+}
+
+func (p *codexProcess) ask(f codexFrame, fields []QuestionField, approval *codexApproval) {
+	p.serial++
+	id := "q" + strconv.Itoa(p.serial)
+	e := ChatEvent{Kind: Question, QuestionID: id, Questions: fields, ItemID: f.Params.ItemID, NativeTurn: f.Params.TurnID}
+	p.questions[id] = &codexQuestion{id: f.ID, event: e, approval: approval}
+	p.emit(e)
 }
 
 func (p *codexProcess) finish(e ChatEvent) {
@@ -95,7 +118,12 @@ func (p *codexProcess) handle(f codexFrame) error {
 		return nil
 	}
 	a := f.Params
-	if len(f.ID) > 0 && (f.Method != "item/tool/requestUserInput" || !p.sent || a.ThreadID != p.session.ID || a.TurnID == "" || len(a.Questions) == 0 || p.finished || p.turn != "" && a.TurnID != p.turn) {
+	var approval *codexApproval
+	if len(f.ID) > 0 && p.launch.Ask {
+		approval = p.approval(f)
+	}
+	asks := approval != nil || f.Method == "item/tool/requestUserInput" && a.TurnID != "" && len(a.Questions) > 0
+	if len(f.ID) > 0 && (!asks || !p.sent || a.ThreadID != p.session.ID || p.finished || p.turn != "" && a.TurnID != "" && a.TurnID != p.turn) {
 		message := "Unsupported Codex request: " + f.Method
 		if err := p.write(params{"id": f.ID, "error": params{"code": -32601, "message": message}}); err != nil {
 			return err
@@ -106,6 +134,14 @@ func (p *codexProcess) handle(f codexFrame) error {
 		return errors.New(message)
 	}
 	if p.finished || a.ThreadID != "" && p.session.ID != "" && a.ThreadID != p.session.ID {
+		return nil
+	}
+	if approval != nil {
+		if len(approval.options) == 0 {
+			p.emit(ChatEvent{Kind: Warning, Text: strings.TrimSpace("MCP server " + approval.ServerName + " asked for input this chat cannot give. " + a.Message)})
+			return p.write(params{"id": f.ID, "result": approval.answer(deny)})
+		}
+		p.ask(f, []QuestionField{approval.field(a.Message)}, approval)
 		return nil
 	}
 	switch f.Method {
@@ -125,11 +161,7 @@ func (p *codexProcess) handle(f codexFrame) error {
 		if len(f.ID) == 0 {
 			return nil
 		}
-		p.serial++
-		id := "q" + strconv.Itoa(p.serial)
-		e := ChatEvent{Kind: Question, QuestionID: id, Questions: a.Questions, ItemID: a.ItemID, NativeTurn: a.TurnID}
-		p.questions[id] = &codexQuestion{id: f.ID, event: e}
-		p.emit(e)
+		p.ask(f, a.Questions, nil)
 		return nil
 	}
 	if !p.sent || a.ThreadID != p.session.ID {
@@ -160,6 +192,13 @@ func (p *codexProcess) handle(f codexFrame) error {
 	case "item/started", "item/completed":
 		if a.Item.Type == "agentMessage" {
 			p.phases[a.Item.ID] = a.Item.Phase
+		}
+		if a.Item.Type == "fileChange" {
+			p.edits[a.Item.ID] = a.Item.Changes
+		}
+		if id := a.Item.ClientID; a.Item.Type == "userMessage" && p.added[id] {
+			delete(p.added, id)
+			p.emit(ChatEvent{Kind: Added, ItemID: id})
 		}
 		if e := a.Item.event(f.Method == "item/started", &p.answer); e.Kind != "" {
 			p.emit(e)

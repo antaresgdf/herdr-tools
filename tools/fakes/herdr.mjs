@@ -38,6 +38,8 @@ fake.closed ??= [];
 export const closeOverlay = (id) => { fake.closed.push(id); return null; };
 // The rest of what the mods' view modules import: inert here.
 export const agents = () => [];
+export const terminals = () => [];
+export const hc = async () => ({ code: 0, stdout: "", stderr: "" });
 export const layout = () => fake.layout ?? null;
 export const nextCommand = () => new Promise(() => {});
 export const readTextFile = async () => null;

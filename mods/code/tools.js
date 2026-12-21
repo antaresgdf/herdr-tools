@@ -8,7 +8,7 @@
 // No "herdr" import here: env.js runs them, node tests load this file.
 
 // The API the mods are written for: ws/internal/version API. Raise both together.
-export const API = 13;
+export const API = 17;
 
 // The exit code for a CLI that is not installed there. The command checks the
 // file itself: sh's own code differs (127 in dash and zsh, 126 in macOS's bash 3.2).

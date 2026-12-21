@@ -1,6 +1,8 @@
 // Builds herdr-tools releases into dist/.
 //
-//   node tools/dist.mjs          for this computer's platform (make install)
+//   node tools/dist.mjs          for this computer's platform and those of the machines
+//                                of hc machine ls (make install: herdr-tools update -on
+//                                sends them the release in use here)
 //   node tools/dist.mjs --all    darwin and linux, arm64 and amd64 (make dist)
 //
 // dist/ gets, per platform, the release archive herdr-tools-<version>-<os>-<arch>.tar.gz
@@ -38,6 +40,43 @@ export function currentPlatform() {
   const arch = { arm64: "arm64", x64: "amd64" }[process.arch];
   if (!os || !arch) throw new Error(`herdr-tools is not built for ${process.platform}/${process.arch}`);
   return { os, arch };
+}
+
+// platformOf maps `uname -sm` to a platform of PLATFORMS, as herdr-tools install -on does.
+export function platformOf(uname) {
+  const [system, machine] = uname.trim().split(/\s+/);
+  const os = { Darwin: "darwin", Linux: "linux" }[system];
+  const arch = { arm64: "arm64", aarch64: "arm64", x86_64: "amd64", amd64: "amd64" }[machine];
+  if (!os || !arch) throw new Error(`herdr-tools is not built for ${uname.trim()}`);
+  return { os, arch };
+}
+
+// machinePlatforms: this computer's platform, then those of the machines
+// (hc machine ls, uname(name) asks one), once each. A machine that is not
+// connected cannot say its platform: the build stops and names it.
+export function machinePlatforms(here, machines, uname) {
+  const out = [here];
+  for (const m of machines.filter((m) => !m.temporary)) {
+    if (m.state !== "connected") {
+      throw new Error(`${m.name} is ${String(m.state).replace(/_/g, " ")}: connect it, or build every platform with make dist and install that with node tools/bootstrap.mjs dist`);
+    }
+    const p = platformOf(uname(m.name));
+    if (!out.some((o) => o.os === p.os && o.arch === p.arch)) out.push(p);
+  }
+  return out;
+}
+
+// installPlatforms: the platforms make install builds (machinePlatforms, through hc).
+function installPlatforms() {
+  let listed;
+  try {
+    listed = execFileSync("hc", ["machine", "ls", "--json"], { encoding: "utf8" });
+  } catch (err) {
+    if (err.code === "ENOENT") return [currentPlatform()]; // no hc here: no machines either
+    throw err;
+  }
+  const uname = (name) => execFileSync("hc", ["exec", "--on", name, "--", "uname", "-sm"], { encoding: "utf8" });
+  return machinePlatforms(currentPlatform(), JSON.parse(listed).machines ?? [], uname);
 }
 
 const json = (path) => JSON.parse(readFileSync(path, "utf8"));
@@ -300,7 +339,7 @@ async function build(platforms) {
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const all = process.argv.includes("--all");
-  build(all ? PLATFORMS : [currentPlatform()]).catch((err) => {
+  Promise.resolve().then(() => build(all ? PLATFORMS : installPlatforms())).catch((err) => {
     console.error(`dist: ${err.message}`);
     process.exit(1);
   });

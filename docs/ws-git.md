@@ -117,8 +117,12 @@ The mod used to be called `multirepo`: if a `multirepo` folder is left in `~/.co
   again.
 - **Open task dialog**: the project's tasks (`ws ls`) and a name field. Runs `ws up` and opens the task's space,
   or switches to it when it is already open. `ws` runs on the space's machine (`props.machine`).
-- **`dialogs.js`** — the specs of the mod's dialogs (New space, Repositories, New task, Open task) and `wsPlace`:
-  the space's project from shared `ws.spaces`. No imports: `sheet-side-ws` and `new-menu-ws` get a copy.
+- **Machine dialogs**: Log in and Update (`login.js`, `update.js`) open from a machine in the sidebar; see
+  [the sidebar](sidebar.md#how-it-works). "Unlock the SSH key" (`unlock.js`) opens when git on another machine
+  waits for a key's passphrase (`herdr-tools unlock -on`); after the unlock the panel repeats the run.
+- **`dialogs.js`** — the specs of the mod's dialogs (New space, Repositories, New task, Open task, Log in,
+  Update) and `wsPlace`: the space's project from shared `ws.spaces`. Its only import is `contracts.js`:
+  `sheet-side-ws` and `new-menu-ws` get a copy of both.
 - **Removing a task**: `×` next to a task in the dialog or Remove task… in the panel. First `ws rm --dry-run`
   shows which worktrees go away, which spaces close and what would be lost (changes, untracked files, unpushed
   commits). Then the Remove anyway button (`--force`). Problems that `--force` does not lift (someone else's
@@ -127,8 +131,9 @@ The mod used to be called `multirepo`: if a `multirepo` folder is left in `~/.co
 
 ## Install
 
-Installed with the whole environment: see [README](../README.md#install). `ui.js`, `catalog.js` and `dialogs.js`
-are copies from `shared/`.
+Installed with the whole environment: see [README](../README.md#install). `ui.js`, `catalog.js`, `dialogs.js`,
+`contracts.js` and the other files listed for `ws-git` in [`shared/manifest.json`](../shared/manifest.json) are
+copies from `shared/`: edit them there, then run `make sync-shared`.
 
 The button and the panel need blocks in the layout. The `herdr-ws` layout is in [`layouts/`](../layouts/herdr-ws.json).
 It is a clone of `main` with these changes:

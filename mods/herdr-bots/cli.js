@@ -51,7 +51,7 @@ export function runDoctor(id, fix) {
 }
 
 export function botModels(bot, args) {
-  return run("ws", ["-C", bot ? root() + "/bots/" + bot.slug : home(), ...args]);
+  return run("ws", ["-C", bot ? bot.project ?? root() + "/bots/" + bot.slug : home(), ...args]);
 }
 
 async function run(binary, argv) {

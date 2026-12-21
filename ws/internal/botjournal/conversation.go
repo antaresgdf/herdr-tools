@@ -1,6 +1,7 @@
 package botjournal
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"herdr-tools/ws/internal/agent"
@@ -20,6 +22,7 @@ type QuestionField struct {
 	ID          string   `json:"id"`
 	Header      string   `json:"header,omitempty"`
 	Question    string   `json:"question,omitempty"`
+	Detail      string   `json:"detail,omitempty"` // what a permission is for
 	Options     []Option `json:"options,omitempty"`
 	MultiSelect bool     `json:"multiSelect,omitempty"`
 	Free        bool     `json:"free,omitempty"`
@@ -58,6 +61,7 @@ type Conversation struct {
 	Phase            string        `json:"phase,omitempty"`
 	StopAt           time.Time     `json:"stopAt,omitzero"`
 	Reconcile        bool          `json:"reconcile,omitempty"`
+	PausedAt         time.Time     `json:"pausedAt,omitzero"` // the queue waits for the owner since this stop or failure
 }
 
 // SessionLost is the reason of a turn whose saved agent session could not be opened.
@@ -108,7 +112,7 @@ func (s Snapshot) Append(ctx context.Context, b bot.Bot, e Event) (Snapshot, err
 	same := sameRun && c.Attempt == e.Attempt
 	continuation := c.Phase == "final" && sameRun && c.Attempt+1 == e.Attempt
 	switch e.Event {
-	case "conversation_created", "segment_started", "segment_ended", "warning", "compacted":
+	case "conversation_created", "segment_started", "segment_ended", "warning", "compacted", "queue_resumed", "profile_selected", "main_selected":
 	case "message":
 		if same || c.Phase != "" && c.Phase != "final" {
 			return s, ErrJournalChanged
@@ -132,7 +136,7 @@ func (s Snapshot) Append(ctx context.Context, b bot.Bot, e Event) (Snapshot, err
 		if e.Silent {
 			e.Text, e.Files = nil, nil
 		}
-	case "text", "tool_started", "tool_finished", "question", "question_answered", "question_closed":
+	case "text", "tool_started", "tool_finished", "question", "question_answered", "question_closed", "message_added":
 		early := e.Event == "question" || e.Event == "question_answered" || e.Event == "question_closed"
 		if !same || c.Phase != "accepted" && !(early && c.Phase == "intent") {
 			return s, ErrJournalChanged
@@ -177,10 +181,13 @@ func (s *Snapshot) apply(e Event) {
 		*seg = Segment{}
 	case "message", "intent":
 		c.Run, c.Number, c.Attempt, c.Phase, c.StopAt, c.Reconcile = e.Run, e.Number, e.Attempt, e.Event, time.Time{}, false
-		c.LastMessageID = e.MessageID
+		c.LastMessageID, c.PausedAt = e.MessageID, time.Time{}
 		c.Status, c.Reason, c.ResetAt = "running", "", time.Time{}
 		if e.Kind == "start" {
 			c.StartRun, c.StartOutcome = e.Run, e.Event
+		}
+		if c.Title == "" && !c.Dedicated && e.Origin == "owner" {
+			c.Title = title(e)
 		}
 		if e.Event == "intent" {
 			c.Profile = e.Profile
@@ -198,12 +205,26 @@ func (s *Snapshot) apply(e Event) {
 		c.StopAt = e.At
 	case "compacted":
 		seg.NeedsContext = true
+	case "queue_resumed":
+		c.PausedAt = time.Time{}
+	case "profile_selected":
+		c.Profile = e.Profile
+	case "main_selected":
+		// The bot's agent stays with the chat it has been talking in.
+		if prev, ok := s.Conversations[s.MainConversation]; ok {
+			prev.Profile = e.Profile
+			s.Conversations[prev.ID] = prev
+		}
+		s.MainConversation = c.ID
 	case "final":
 		c.EditsPending = c.Phase == "accepted" || c.Phase == "intent"
 		c.Status, c.Reason, c.ResetAt = e.Status, e.Reason, e.ResetAt
 		c.Attempt, c.Phase, c.Reconcile = e.Attempt, "final", e.Reconcile
 		if c.StartRun == e.Run {
 			c.StartOutcome = e.Status
+		}
+		if !c.StopAt.IsZero() || e.Status == "canceled" || e.Status == "error" || e.Status == "timeout" {
+			c.PausedAt = cmp.Or(c.StopAt, e.At) // a message sent after Stop is a new request
 		}
 	}
 	if e.NeedsContext {
@@ -213,6 +234,59 @@ func (s *Snapshot) apply(e Event) {
 		seg.Through = e.Next
 	}
 	s.Conversations[c.ID] = c
+}
+
+// title names a chat after the owner's first request.
+func title(e Event) string {
+	if e.Text != nil {
+		for line := range strings.Lines(*e.Text) {
+			if line = strings.TrimSpace(line); line != "" {
+				r := []rune(line)
+				return string(r[:min(len(r), 80)])
+			}
+		}
+	}
+	if len(e.Files) > 0 {
+		return filepath.Base(e.Files[0])
+	}
+	return ""
+}
+
+// Chat is a row in the owner's list of conversations.
+type Chat struct {
+	ID    string    `json:"id"`
+	Title string    `json:"title"`
+	Agent string    `json:"agent"`
+	Main  bool      `json:"main,omitempty"`
+	At    time.Time `json:"at"`
+	State string    `json:"state,omitempty"` // known only to the daemon
+}
+
+// Chats lists the main conversation first and the others by their last activity.
+// Automations' own conversations stay out: their runs are listed separately.
+// A project folder never shows its main conversation, which has no messages.
+func (s Snapshot) Chats(b bot.Bot) []Chat {
+	rows := []Chat{}
+	for id, c := range s.Conversations {
+		if c.Dedicated || b.Project != "" && id == s.MainConversation {
+			continue
+		}
+		row := Chat{ID: id, Title: c.Title, Agent: c.Profile.Agent, At: c.LastActivityAt}
+		if id == s.MainConversation {
+			row.Main, row.Agent = true, b.Agent.Agent
+		}
+		rows = append(rows, row)
+	}
+	slices.SortFunc(rows, func(a, b Chat) int {
+		if a.Main != b.Main {
+			if a.Main {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Or(b.At.Compare(a.At), cmp.Compare(a.ID, b.ID))
+	})
+	return rows
 }
 
 // RunEvent maps a saved transition to its write-ahead event.
@@ -248,6 +322,14 @@ func RunEvent(r botrun.Run, kind string, at time.Time) Event {
 			}
 		}
 	}
+	return e
+}
+
+// AddedEvent records a queued message that the agent took into the running turn.
+func AddedEvent(turn, message botrun.Run, at time.Time) Event {
+	e := RunEvent(turn, "message_added", at)
+	e.Added, e.MessageID, e.Via, e.Author = message.ID, message.MessageID, message.Via, message.Source
+	e.Text, e.Files = &message.Prompt, message.Attachments
 	return e
 }
 

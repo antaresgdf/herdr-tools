@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -51,6 +52,9 @@ func TestClaudeProbe(t *testing.T) {
 func claudeTurnEvents(t *testing.T, mode string, act func(Process, ChatEvent)) (Process, []ChatEvent) {
 	t.Helper()
 	a, l := claudeFixture(t, mode)
+	if mode == "permissions" {
+		l.Project, l.Ask = true, true
+	}
 	p := openChat(t, t.Context(), a, l)
 	in := Input{Message: "message", Context: "context", Profile: l.Profile}
 	if mode == "exchange" {
@@ -147,6 +151,37 @@ func TestClaudeQuestions(t *testing.T) {
 	}
 }
 
+// In a project folder Claude asks by the person's own settings. The card shows
+// the command or the change, and what Claude would remember.
+func TestClaudePermissions(t *testing.T) {
+	want := []QuestionField{
+		{Question: "Allow Bash?", Detail: "npm test", Options: []QuestionOption{{Label: allow}, {Label: allowRule, Description: "Bash(npm test:*)"}, {Label: deny}}},
+		{Question: "Allow Edit?", Detail: "/a.go\n-a\n-b\n+c", Options: []QuestionOption{{Label: allow}, {Label: allowTurn, Description: "All file edits"}, {Label: deny}}},
+		// What the card cannot describe is not offered.
+		{Question: "Allow Edit?", Detail: "/a.go\n-a\n-b\n+c", Options: []QuestionOption{{Label: allow}, {Label: deny}}},
+	}
+	answers := []string{allowRule, allowTurn, allow}
+	_, events := claudeTurnEvents(t, "permissions", func(p Process, e ChatEvent) {
+		if e.Kind != Question {
+			return
+		}
+		f, w := e.Questions[0], want[0]
+		if f.Question != w.Question || f.Detail != w.Detail || !slices.Equal(f.Options, w.Options) {
+			t.Errorf("%+v", f)
+		}
+		if err := p.Answer(e.QuestionID, map[string][]string{"0": {answers[0]}}); err != nil {
+			t.Error(err)
+		}
+		want, answers = want[1:], answers[1:]
+	})
+	if last := events[len(events)-1]; len(want) != 0 || last.Kind != Completed || last.Text != "Done" {
+		t.Fatalf("%+v", last)
+	}
+	if got := claudeDetail("mcp__lab__run", []byte(`{"x":1}`)) + claudeDetail("Bash", []byte(`{"command":"`+strings.Repeat("я", 30000)+`"}`)); !strings.HasPrefix(got, `{"x":1}`) || !strings.HasSuffix(got, "not shown.") || len(got) > 41000 {
+		t.Fatal(len(got))
+	}
+}
+
 func TestClaudeEndings(t *testing.T) {
 	for mode, want := range map[string]struct {
 		kind EventKind
@@ -170,6 +205,57 @@ func TestClaudeEndings(t *testing.T) {
 		if exit := p.Wait(); exit.Err != nil {
 			t.Error(mode, "reported the exit status of a finished turn", exit.Err)
 		}
+	}
+}
+
+func TestClaudeAdd(t *testing.T) {
+	for mode, want := range map[string][]string{
+		"add_step":   {"added id", "textComplete m1/0 Both", "completed m1/0 Both"},
+		"add_answer": {"textComplete m1/0 First", "added id", "textComplete m2/0 Second", "completed m2/0 Second"},
+		"add_failed": {"failed"},
+		"add_stop":   {"interrupted"},
+	} {
+		t.Run(mode, func(t *testing.T) {
+			more := Input{Message: "more"}
+			p, events := claudeTurnEvents(t, mode, func(p Process, e ChatEvent) {
+				switch {
+				case e.Kind == Opened:
+					if err := p.Add(t.Context(), "id", more); !errors.Is(err, ErrNotTaken) {
+						t.Error("added before the turn", err)
+					}
+				case e.Kind == ToolEnd:
+					if err := p.Add(t.Context(), "id", more); err != nil {
+						t.Error(err)
+					}
+					if mode == "add_stop" {
+						if err := p.Interrupt(e.NativeTurn); err != nil {
+							t.Error(err)
+						}
+						if err := p.Add(t.Context(), "late", more); !errors.Is(err, ErrNotTaken) {
+							t.Error("added after Stop", err)
+						}
+					}
+				}
+			})
+			var log []string
+			turn := ""
+			for _, e := range events {
+				turn = cmp.Or(turn, e.NativeTurn)
+				if turn != e.NativeTurn {
+					t.Error("the turn changed its ID", e)
+				}
+				if slices.Contains([]EventKind{Added, TextComplete, Completed, Failed, Interrupted}, e.Kind) {
+					log = append(log, strings.TrimSpace(string(e.Kind)+" "+e.ItemID+" "+e.Text))
+				}
+			}
+			if !slices.Equal(log, want) {
+				t.Errorf("%q", log)
+			}
+			p.Wait()
+			if _, err := os.Stat(filepath.Join(p.(*claudeProcess).launch.Dir, "went on")); err == nil {
+				t.Error("Claude went on with a message that stays in the queue")
+			}
+		})
 	}
 }
 
@@ -250,6 +336,30 @@ func TestClaudeHistory(t *testing.T) {
 		}
 		if _, err := p.History(t.Context(), l.Resume, "absent", ""); err == nil {
 			t.Error(name, "confirmed an unknown turn")
+		}
+		p.CloseInput()
+	}
+	// Messages added to the turn, read at a step or answered after the first answer.
+	l.Added = []string{"u2", "u3", "u4"}
+	step := `{"type":"attachment","uuid":"a","attachment":{"type":"queued_command","source_uuid":"u3"}}`
+	for _, c := range []struct {
+		rows  []string
+		added []string
+		text  string
+	}{
+		{[]string{user, tool, result, step, answer}, []string{"u3"}, "Done"},
+		{[]string{user, tool, result, step}, []string{"u3"}, ""},
+		{[]string{user, answer, next}, []string{"u2"}, "Other"},
+		{[]string{user, answer}, nil, "Done"},
+	} {
+		saveTranscript(t, l, "s", c.rows...)
+		p, err := a.Start(t.Context(), l)
+		if err != nil {
+			t.Fatal(err)
+		}
+		page, err := p.History(t.Context(), l.Resume, "u1", "")
+		if err != nil || !slices.Equal(page.Turns[0].Added, c.added) || page.Turns[0].Result.Text != c.text {
+			t.Errorf("%+v %v, want %v %q", page, err, c.added, c.text)
 		}
 		p.CloseInput()
 	}

@@ -108,8 +108,12 @@
 - После изменения проекта диалоги пишут shared `ws.compose.at`: сайдбар перечитывает `ws where` и `ws check`.
 - **Диалог Open task**: задачи проекта (`ws ls`) и поле имени. Выполняет `ws up` и открывает
   space задачи или переключается на уже открытый. `ws` идёт на машине пространства (`props.machine`).
-- **`dialogs.js`** — спецификации диалогов мода (New space, Repositories, New task, Open task) и `wsPlace`:
-  проект пространства по shared `ws.spaces`. Без импортов: копию получают `sheet-side-ws` и `new-menu-ws`.
+- **Диалоги машин**: Log in и Update (`login.js`, `update.js`) открываются у машины в сайдбаре; см.
+  [сайдбар](sidebar.ru.md#как-работает). «Unlock the SSH key» (`unlock.js`) открывается, когда git на другой
+  машине ждёт пароль ключа (`herdr-tools unlock -on`); после разблокировки панель повторяет операцию.
+- **`dialogs.js`** — спецификации диалогов мода (New space, Repositories, New task, Open task, Log in,
+  Update) и `wsPlace`: проект пространства по shared `ws.spaces`. Его единственный импорт — `contracts.js`:
+  копию обоих получают `sheet-side-ws` и `new-menu-ws`.
 - **Удаление задачи**: `×` у задачи в диалоге или Remove task… в панели. Сначала `ws rm --dry-run`
   показывает, какие worktree удалятся, какие space закроются и что будет потеряно (изменения,
   untracked, незапушенные коммиты). Тогда кнопка Remove anyway (`--force`). Проблемы, которые
@@ -118,7 +122,9 @@
 
 ## Установка
 
-Ставится вместе со всем окружением: см. [README](../README.ru.md#установка). `ui.js`, `catalog.js` и `dialogs.js` — копии из `shared/`.
+Ставится вместе со всем окружением: см. [README](../README.ru.md#установка). `ui.js`, `catalog.js`, `dialogs.js`,
+`contracts.js` и остальные файлы, перечисленные для `ws-git` в [`shared/manifest.json`](../shared/manifest.json), —
+копии из `shared/`: правьте их там, затем выполните `make sync-shared`.
 
 Кнопке и панели нужны блоки в layout. Layout `herdr-ws` хранится в [`layouts/`](../layouts/herdr-ws.json). Это клон `main` с такими изменениями:
 

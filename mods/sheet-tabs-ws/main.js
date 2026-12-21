@@ -5,6 +5,7 @@ import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, railWidth, sidebarM
 import { BLOCKS, KEYS, MODS } from "./contracts.js";
 import { botView, tabStrip } from "./area.js";
 import { onMain } from "./navigation.js";
+import { CHAT_AGENTS } from "./project.js";
 
 
 // Same as the agents mod: drops a status glyph, keeps a leading bracket or quote.
@@ -22,6 +23,13 @@ function label(tab, lead) {
   const path = /^[~/]|^[A-Za-z]:\\/.test((lead.title ?? "").replace(/^[^\p{L}\p{N}~/]+/u, ""));
   const telling = live && live !== lead.terminal && live !== prog && !path && !live.includes("@") && live.toLowerCase() !== lead.program.key;
   return (tab.name === prog || !tab.named) && telling ? live : base;
+}
+
+// A tab with a chat (mods/herdr-bots/space.js) shows its agent and what it does, as a terminal's tab would.
+function withChat(tab, allPanes) {
+  const chats = /** @type {Record<string, { agent: string, status: string | null }>} */ (shared(KEYS.botsProjects));
+  const chat = chats && allPanes.filter(p => p.tab === tab.id && p.mod === MODS.bots).map(p => chats[p.pane]).find(Boolean);
+  return chat ? { ...tab, status: tab.status ?? chat.status, program: CHAT_AGENTS[chat.agent] } : tab;
 }
 
 // Black or white text, whichever reads better on a program's background.
@@ -213,9 +221,9 @@ export default class Tabs extends View {
         cx.stop_propagation();
         cx.notify();
       })
-      .children(tabs.map((tab, i) => {
+      .children(tabs.map(t => withChat(t, allPanes)).map((/** @type {any} */ tab, i) => {
         const lead = allPanes.find(p => p.tab === tab.id && p.program?.agent) ?? allPanes.find(p => p.tab === tab.id);
-        const program = lead?.program;
+        const program = lead?.program ?? tab.program;
         return h_flex().id(`hidden-tab-${tab.id}`).h(31).px(8).gap(9).rounded(7).items_center().flex_none()
           .text_color(t.foreground).when(i === this.menu.at, el => el.bg(t.selected)).hover(s => s.bg(t.hover)).cursor_pointer()
           .on_click(() => pick(tab))
@@ -290,10 +298,10 @@ export default class Tabs extends View {
     const foot = side => svg(`mods/sheet-tabs-ws/foot-${side}.svg`).size(9).absolute().bottom(0).text_color(sheetColor ?? t.background);
     const icon = (program, active, ink) => div().flex_none().opacity(active ? 1 : 0.6)
       .child(program.tint ? svg(program.icon).size(14).text_color(ink) : image(program.icon).size(14));
-    const item = (c, i) => {
-      if (bots) c = { ...c, active: false };
+    const item = (/** @type {any} */ c, i) => {
+      c = withChat(bots ? { ...c, active: false } : c, allPanes);
       const lead = allPanes.find(p => p.tab === c.id && p.program?.agent) ?? allPanes.find(p => p.tab === c.id);
-      const program = lead?.program;
+      const program = lead?.program ?? c.program;
       const name = label(c, lead);
       const programSheet = c.active && sheetColor;
       const ink = c.active ? sheetInk ?? t.foreground : t.muted;
@@ -408,7 +416,7 @@ export default class Tabs extends View {
         .when(hiddenRight.length > 0, el => el.child(fade("right")))))
       .when(hiddenRight.length > 0, el => el.child(more("right", hiddenRight)))
       .child(div().h(TAB_HEIGHT).self_end().flex_none().flex().items_center()
-        .child(button("tab-new", svg("mods/workspace-chrome/plus.svg").size(15), "New tab", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 }))))
+        .child(button("tab-new", svg("mods/workspace-chrome/plus.svg").size(15), "New tab", () => openOverlay({ mod: "new-menu", kind: "popup", width: 290, height: 512 }))))
       .when(!single, el => el.child(div().flex_1()))
       .child(h_flex().h(TAB_HEIGHT).self_end().flex_none().items_center()
         .when(panelIcons && enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))

@@ -309,7 +309,7 @@ test("one watch, independent timer, read failure, retry and a new window", async
   snapshot.inbox.items = [];
   snapshot.bots[0].waiting = [];
   const calls = respond(a => {
-    if (a[0] === "chats") return ok(a[3] === bot.id ? fixture("chats") : { runs: [] });
+    if (a[0] === "chats") return ok(a[3] === bot.id ? fixture("chats") : { conversations: [], runs: [] });
     if (a[0] === "inbox") return ok(fixture("inbox"));
     if (a[0] === "work") return ok(raw.bots.find(b => b.id === a[4]).workers);
     return ok(a[4] === bot.id ? fixture("item-list") : []);
@@ -379,7 +379,7 @@ test("G.13 restores blocked workers through more without a chat, counts each onc
   const w = { ...bot.workers[0], status: "blocked" };
   const short = { ...raw, more: true, bots: [{ ...bot, chat: null, running: [], workers: [], items: [] }] };
   fake.read = async () => JSON.stringify(short);
-  respond(([cmd]) => ok(cmd === "work" ? [w] : cmd === "item" ? fixture("item-list") : cmd === "chats" ? { runs: [] } : []));
+  respond(([cmd]) => ok(cmd === "work" ? [w] : cmd === "item" ? fixture("item-list") : cmd === "chats" ? { conversations: [], runs: [] } : []));
   const button = Object.create(Button.prototype);
   button.refresh(cx);
   await flush();
@@ -476,7 +476,7 @@ test("a working item omitted from the snapshot restores the bot's status after m
   const job = fixture("item-list").find(i => i.status === "working");
   const short = { ...raw, more: true, bots: [{ ...bot, running: [], needsYou: 0, items: [] }] };
   fake.read = async () => JSON.stringify(short);
-  respond(a => ok(a[0] === "item" ? [job] : a[0] === "work" ? [] : a[0] === "chats" ? { runs: [] } : fixture("inbox")));
+  respond(a => ok(a[0] === "item" ? [job] : a[0] === "work" ? [] : a[0] === "chats" ? { conversations: [], runs: [] } : fixture("inbox")));
   const b = Object.create(Button.prototype);
   b.refresh(cx);
   await flush();
@@ -490,7 +490,7 @@ test("G.13 reads 500 long questions through more and pages all of them in bounde
   assert.ok(Buffer.byteLength(JSON.stringify(items)) > 1 << 20);
   const short = { ...raw, bots: [{ ...bot, needsYou: 501, items: [] }], more: true };
   fake.read = async () => JSON.stringify(short);
-  const calls = respond(a => ok(a[0] === "item" ? items : a[0] === "work" ? [] : a[0] === "chats" ? { runs: [] } : fixture("inbox")));
+  const calls = respond(a => ok(a[0] === "item" ? items : a[0] === "work" ? [] : a[0] === "chats" ? { conversations: [], runs: [] } : fixture("inbox")));
   const b = Object.create(Button.prototype);
   b.release = raw.daemon.version;
   feed.stopped = true;
@@ -666,7 +666,7 @@ test("an item answer that wakes a run refreshes its activity and available run l
   const { answer } = await import("./ask.js");
   const calls = respond(([cmd, sub]) => {
     if (cmd === "automations") return ok([]);
-    if (cmd === "chats") return ok({ sessions: [], runs: sent ? [{ id: "wake" }] : [] });
+    if (cmd === "chats") return ok({ conversations: [], sessions: [], runs: sent ? [{ id: "wake" }] : [] });
     if (sub === "answer") { sent = true; return ok({ id: "wake" }); }
     return ok(sent ? { ...i, status: "working", ask: undefined, events: [...i.events, { kind: "answer", run: "wake" }] } : i);
   });

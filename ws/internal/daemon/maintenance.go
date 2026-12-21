@@ -158,7 +158,7 @@ runs:
 			}
 		}
 		read, card := p.cards[r.ID]
-		if !read && (card || slices.Contains(r.Replay(p.s.Alerts[r.Automation]).Actions, botrun.PostCard)) {
+		if p.Project == "" && !read && (card || slices.Contains(r.Replay(p.s.Alerts[r.Automation]).Actions, botrun.PostCard)) {
 			continue
 		}
 		p.steps = append(p.steps, func(ctx context.Context) error {

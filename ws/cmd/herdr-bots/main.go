@@ -49,15 +49,23 @@ const usage = `usage: herdr-bots <command> [flags] [args]
   undo -bot SLUG COMMIT
   serve
   chat -bot SLUG [-trust]
+  project open -dir DIR -agent KEY [-conversation UUID]
+  project set -bot UUID -permissions ask|full
   stop -bot SLUG -conversation ID -run RUN -attempt N
   answer -bot SLUG -conversation ID -run RUN -attempt N -question ID (-answers JSON | -answers-file PATH)
   tidy -bot SLUG
   chats -bot SLUG [-all]
+  chats new -bot SLUG
+  chats main -bot SLUG -conversation ID
+  chats set -bot SLUG -conversation ID -agent KEY [-model M] [-effort E]
   chats show -bot SLUG (-session SESSION | -run RUN [-view summary|journal])
   chats show -bot SLUG -conversation ID [-limit N] [-before P | -after P] [-through P]
   send -bot SLUG [-conversation ID -message-id ID] [-via terminal|panel] (-text TEXT | -text-file FILE) [-file PATH]... [-agent KEY [-model M] [-effort E]] [-fresh]
   queue edit -bot SLUG -conversation ID -message-id ID -text TEXT
   queue rm -bot SLUG -conversation ID -message-id ID
+  queue move -bot SLUG -conversation ID -message-id ID [-before MESSAGE-ID]
+  queue now -bot SLUG -conversation ID -message-id ID -run RUN -attempt N
+  queue resume -bot SLUG -conversation ID
   send -bot SLUG -item N (-text TEXT | -text-file FILE) [-file PATH]...
   reply -bot SLUG -file PATH [-file PATH]...
   automations list -bot SLUG
@@ -125,7 +133,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		return c.fail(err)
 	}
 	c.root = install.BotsDir(home)
-	if fromTool() && slices.Contains([]string{"serve", "new", "rm", "undo", "connect", "disconnect", "tidy", "retry", "chat", "stop", "answer", "queue"}, c.cmd) {
+	if fromTool() && slices.Contains([]string{"serve", "new", "rm", "undo", "connect", "disconnect", "tidy", "retry", "chat", "stop", "answer", "queue", "project"}, c.cmd) {
 		return c.fail(errOwner)
 	}
 	if c.cmd == "serve" {
@@ -144,7 +152,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		"rm": c.remove, "history": c.history, "undo": c.undo,
 		"chat": c.chat, "stop": c.control, "answer": c.control, "chats": c.chats, "send": c.request, "queue": c.waiting, "reply": c.reply,
 		"automations": c.automations, "status": c.status, "inbox": c.inbox, "doctor": c.doctor,
-		"item": c.item, "tidy": c.request, "work": c.work,
+		"item": c.item, "tidy": c.request, "work": c.work, "project": c.project,
 		"connect": c.telegram, "disconnect": c.telegram, "retry": c.request,
 	}
 	cmd := commands[c.cmd]
@@ -253,6 +261,9 @@ func (c *cli) load(fs *flag.FlagSet, args []string, count int) (bot.Bot, error) 
 		return bot.Bot{}, err
 	}
 	b, err := c.resolveBot(fs, slug)
+	if err == nil && b.Project != "" && !projectCommand(c.cmd) {
+		return bot.Bot{}, errProject
+	}
 	if err != nil || !fromTool() {
 		return b, err
 	}
@@ -437,6 +448,7 @@ func (c *cli) list(args []string) error {
 	if bots == nil {
 		return err
 	}
+	bots = slices.DeleteFunc(bots, func(b bot.Bot) bool { return b.Project != "" })
 	if c.asJSON {
 		return errors.Join(err, json.NewEncoder(c.stdout).Encode(bots))
 	}

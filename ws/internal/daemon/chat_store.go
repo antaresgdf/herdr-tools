@@ -105,29 +105,141 @@ func (p *batch) conversation(ctx context.Context, id, segment, title string, pro
 }
 
 // An owner can send before Serve has discovered a new home.
-func ResolveConversation(ctx context.Context, root string, b bot.Bot, id string) (string, error) {
-	p := batch{Config: Config{Root: root, Now: time.Now, logger: log.Default()}, Bot: b}
-	if err := p.loadState(); err != nil {
-		return "", err
+func ResolveConversation(ctx context.Context, root string, b bot.Bot, id string) (c botjournal.Conversation, err error) {
+	p := ownerBatch(root, b)
+	if err = p.loadState(); err != nil {
+		return c, err
 	}
 	if id != "" {
+		if b.Project != "" && !p.sideChat(id) {
+			return c, ErrStale
+		}
 		if id != p.s.MainConversation && p.s.Conversations[id].Bot != b.ID {
-			return "", ErrStale
+			return c, ErrStale
 		}
-		return id, nil
-	}
-	if p.s.MainConversation == "" {
+	} else if id = p.s.MainConversation; id == "" {
 		if b.Guard != nil {
-			return "", ErrStale
+			return c, ErrStale
 		}
-		if err := p.recoverJournal(ctx); err != nil {
-			return "", err
+		if err = p.recoverJournal(ctx); err != nil {
+			return c, err
 		}
-		if err := p.loadState(); err != nil {
-			return "", err
+		if err = p.loadState(); err != nil {
+			return c, err
 		}
+		id = p.s.MainConversation
 	}
-	return p.s.MainConversation, nil
+	return p.s.Conversations[id], nil
+}
+
+// An own chat of the owner, apart from Home Chat and the runs of automations.
+func (p *batch) sideChat(id string) bool {
+	c := p.s.Conversations[id]
+	return c.ID != "" && !c.Dedicated && id != p.s.MainConversation
+}
+
+func ownerBatch(root string, b bot.Bot) *batch {
+	return &batch{Config: Config{Root: root, Now: time.Now, logger: log.Default()}, Bot: b}
+}
+
+// NewConversation opens a chat with the bot's agent. One that was never used is returned again.
+func NewConversation(ctx context.Context, root string, b bot.Bot) (id string, err error) {
+	if _, err = ResolveConversation(ctx, root, b, ""); err != nil {
+		return "", err
+	}
+	err = ownerBatch(root, b).changeChat(ctx, func(q *batch) error {
+		runs, err := botrun.List(root)
+		if err != nil {
+			return err
+		}
+		for _, c := range q.s.Chats(b) {
+			used := q.s.Conversations[c.ID].LastMessageID != "" || slices.ContainsFunc(runs, func(r botrun.Run) bool { return r.Conversation == c.ID })
+			if q.sideChat(c.ID) && !used {
+				id = c.ID
+				return nil
+			}
+		}
+		id = bot.UUID()
+		return q.conversation(ctx, id, bot.UUID(), "", q.Agent, false)
+	})
+	return id, err
+}
+
+// OpenProject shows a chat in a project folder. The window names the chat, so
+// opening it again, also after a restart, returns the same one.
+func OpenProject(ctx context.Context, root, dir, id string, profile agent.Profile) (b bot.Bot, err error) {
+	if b, err = bot.OpenProject(ctx, root, dir, profile); err != nil {
+		return b, err
+	}
+	// The main conversation stays unused: every chat of a folder keeps its own agent.
+	if _, err = ResolveConversation(ctx, root, b, ""); err != nil {
+		return b, err
+	}
+	return b, ownerBatch(root, b).changeChat(ctx, func(q *batch) error {
+		if id == q.s.MainConversation {
+			return ErrStale
+		}
+		return q.conversation(ctx, id, bot.UUID(), "", profile, false)
+	})
+}
+
+// SelectMain sends new Telegram messages and automations to another chat. What
+// already waits stays where it was sent.
+func SelectMain(ctx context.Context, root string, b bot.Bot, id string) error {
+	if b.Project != "" {
+		return bot.ArgumentError("a project folder has no Home Chat")
+	}
+	return ownerBatch(root, b).changeChat(ctx, func(q *batch) error {
+		if id == q.s.MainConversation && id != "" {
+			return nil
+		}
+		if !q.sideChat(id) {
+			return ErrStale
+		}
+		runs, err := botrun.List(root)
+		if err != nil {
+			return err
+		}
+		// The owner picked that agent for one of these chats, not for the other.
+		if slices.ContainsFunc(runs, func(r botrun.Run) bool {
+			return r.Bot == b.ID && r.Status == "queued" && r.Choice != nil && (r.Conversation == id || r.Conversation == q.s.MainConversation)
+		}) {
+			return bot.ArgumentError("a queued message changes the agent of this chat or Home Chat, wait for it or remove it")
+		}
+		return q.appendChat(ctx, botjournal.Event{Event: "main_selected", At: q.now, Bot: q.ID, Conversation: id, Profile: q.Agent})
+	})
+}
+
+// SelectAgent changes the agent of one chat from its next turn. Home Chat follows the bot's own agent.
+func SelectAgent(ctx context.Context, root string, b bot.Bot, id string, profile agent.Profile) error {
+	if err := profile.Require(agent.Bot); err != nil {
+		return bot.ArgumentError(err.Error())
+	}
+	return ownerBatch(root, b).changeChat(ctx, func(q *batch) error { return q.selectAgent(ctx, id, profile) })
+}
+
+func (p *batch) selectAgent(ctx context.Context, id string, profile agent.Profile) error {
+	if !p.sideChat(id) {
+		return ErrStale
+	}
+	if p.s.Conversations[id].Profile == profile {
+		return nil
+	}
+	return p.appendChat(ctx, botjournal.Event{Event: "profile_selected", At: p.now, Bot: p.ID, Conversation: id, Profile: profile})
+}
+
+// ResumeQueue lets the messages held after a stop or failure run in their order.
+func ResumeQueue(ctx context.Context, root string, b bot.Bot, conversation string) error {
+	return ownerBatch(root, b).changeChat(ctx, func(q *batch) error {
+		c := q.s.Conversations[conversation]
+		if c.ID == "" {
+			return ErrStale
+		}
+		if c.PausedAt.IsZero() {
+			return nil
+		}
+		return q.appendChat(ctx, botjournal.Event{Event: "queue_resumed", At: q.now, Bot: q.ID, Conversation: c.ID})
+	})
 }
 
 func (p *batch) recoverJournal(ctx context.Context) error {
@@ -136,7 +248,7 @@ func (p *batch) recoverJournal(ctx context.Context) error {
 		if id == "" {
 			id = bot.UUID()
 		}
-		return q.conversation(ctx, id, bot.UUID(), q.Name, q.Agent, false)
+		return q.conversation(ctx, id, bot.UUID(), "", q.Agent, false)
 	})
 }
 

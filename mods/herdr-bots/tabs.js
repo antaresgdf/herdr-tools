@@ -5,7 +5,7 @@ import { botView } from "./area.js";
 import { KEYS, MODS } from "./contracts.js";
 import { botTabs, closeBot, openBot } from "./open.js";
 import { feed } from "./button.js";
-import { color, KEYS as PANEL, tabId, terminalTitle } from "./state.js";
+import { chatTitle, color, KEYS as PANEL, tabId, terminalTitle } from "./state.js";
 import { avatar, dot } from "./widgets.js";
 import { spinner } from "./ui.js";
 
@@ -22,14 +22,17 @@ export class Tabs {
       const id = tabId(tab), on = id === active;
       const b = tab.terminal && feed.status?.bots.find(b => b.active.some(a => a.terminal === id));
       const a = b?.active.find(a => a.terminal === id);
-      const chat = tab.conversation && { name: feed.status?.bots.find(b => b.id === tab.owner)?.name ?? tab.title };
-      const title = chat ? chat.name : tab.path ? (on && tab.dirty ? "● " : "") + tab.path.split("/").slice(-2).join("/")
+      const owner = tab.conversation && feed.status?.bots.find(b => b.id === tab.owner);
+      const chat = tab.conversation && { name: owner?.name ?? tab.title };
+      // The avatar names the bot, so its other chats show their own titles.
+      const side = owner?.chats.find(c => c.id === tab.conversation && !c.main);
+      const title = side ? chatTitle(side) : chat ? chat.name : tab.path ? (on && tab.dirty ? "● " : "") + tab.path.split("/").slice(-2).join("/")
         : a?.item ? terminalTitle(a) : b ? b.name + (a.chat ? "" : " · " + terminalTitle(a)) : tab.title;
       return h_flex().id(`bot-${id}`).min_w(0).h(28).px(7).gap(6).rounded(7).items_center().text_size(12.5)
         .when(overlay, (el) => el.w_full().flex_none()).when(!overlay, (el) => el.flex_initial().max_w(190))
         .on_hover((over, cx) => { if (over) this.hovered = id; else if (this.hovered === id) this.hovered = null; cx.notify(); })
         .when(on, (el) => el.bg(t.selected)).text_color(on ? t.foreground : t.muted)
-        .hover((s) => s.bg(t.hover)).tooltip(`${title} · ${id}`).cursor_pointer().on_mouse_down("left", stop)
+        .hover((s) => s.bg(t.hover)).tooltip(`${side ? chat.name + " · " : ""}${title} · ${id}`).cursor_pointer().on_mouse_down("left", stop)
         .on_click(() => { finish(); openBot(tab); })
         .when(Boolean(chat), el => el.child(avatar(t, chat, true)))
         .when(feed.unread.has(id), el => el.child(dot(t.working)))

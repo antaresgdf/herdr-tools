@@ -46,6 +46,25 @@ export function openTaskDialog({ dir, machine, remove }) {
   return { mod: MOD, kind: "dialog", width: 480, props: { view: "up", dir, machine: machine ?? null, ...(remove ? { remove } : {}) } };
 }
 
+// Logging in to a machine that needs it.
+/**
+ * @param {{ machine: string }} of
+ * @returns {import("herdr").OverlaySpec}
+ */
+export function loginDialog({ machine }) {
+  return { mod: MOD, kind: "dialog", width: 460, props: { view: "login", machine } };
+}
+
+/**
+ * The dialog that brings machine `machine` up to this computer (ws-git's
+ * view "update"): Herdr core, herdr-tools, the mods there, the agents.
+ * @param {{ machine: string }} of
+ * @returns {import("herdr").OverlaySpec}
+ */
+export function updateDialog({ machine }) {
+  return { mod: MOD, kind: "dialog", width: 520, props: { view: "update", machine } };
+}
+
 // The shared key where the sidebar records each space's ws project:
 // {spaceId: {project, task, group}}, group being JSON [machine, root].
 export const WS_SPACES = KEYS.wsSpaces;

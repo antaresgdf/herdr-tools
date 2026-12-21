@@ -11,7 +11,8 @@ export const Switch = { new: element };
 export const Input = { new: element };
 export const Textarea = { new: element };
 export const Editor = { new: element };
-export const TextView = { new: element };
+export const TextView = { new: element, markdown: element };
+export const ScrollHandle = { new: () => ({ offset: () => ({ y: 0 }), viewport_size: () => ({ height: 0 }), content_size: () => ({ height: 0 }), scroll_to_item() {}, release() {} }) };
 export const VirtualListScrollHandle = { new: () => ({}) };
 
 export class EditorState {
@@ -26,6 +27,7 @@ export class EditorState {
 
 export class InputState extends EditorState {
   focus() {}
+  release() {}
   set_masked(masked) { this.masked = masked; }
   set_auto_grow() {}
 }

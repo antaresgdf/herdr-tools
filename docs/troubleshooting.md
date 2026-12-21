@@ -56,7 +56,9 @@ The mods download the release from GitHub Releases. On a computer without access
 The folder becomes the source of on-demand packages too: copy into it the packages of the release that you need
 (language servers, `herdr-tools-lsp-merman-…` for diagrams).
 
-`make install` in a checkout builds this computer's release from source and installs it (needs Go and Node).
+`make install` in a checkout builds the release from source for this computer and the machines of
+`hc machine ls`, and installs it here (needs Go and Node). A machine that is not connected stops it: then run
+`make dist` and `node tools/bootstrap.mjs dist`.
 
 ## A new task refuses
 
@@ -110,6 +112,22 @@ project in that terminal, or open the space in the project folder.
   click. Fix the cause (disk space, `~/.local/bin` not writable) and run `herdr-tools install -on <machine>`, then
   `herdr-tools doctor -on <machine>`. On Linux the machine needs its own git.
 
+## Update on a machine refuses or fails
+
+- **"has no archive for linux/amd64"** or **herdr-tools blocked: "make install builds it"**: the release here has no
+  archive for the machine's platform. Connect the machine and run `make install` again. A machine that was not
+  connected stops it, and the error names the machine. Or run `make dist`, then `node tools/bootstrap.mjs dist`.
+- **"*machine* is needs login: connect it first"**: log in to the machine first.
+- **Mods "not there: Herdr there has no herdr-ws layout"**: the first install there goes by hand, as on this computer.
+  After that, Update keeps them in step.
+- **Mods "newer there"**: another computer updated them. Update leaves them as they are.
+- **An agent "runs there now"**: its update replaces the program it runs from. Close its sessions there and update again.
+- **"did not come back with hc …"**: `hc machine update` copied hc but the machine did not reconnect within two
+  minutes. Run `hc machine ls` and `hc machine login <machine>`.
+- The mods replaced there are in `~/.local/share/herdr-tools/backups/mods-*.tar.gz` on that machine (the last three).
+  To roll back, unpack one into `~/.config/herdr-app/` there.
+- After Update, the dialog shows what `herdr-tools doctor -on <machine>` found.
+
 ## `⚠ N` next to a project
 
 `ws check` found `N` differences between `.ws.json`, the tasks and the disk. Click the pencil to see them, with a
@@ -131,8 +149,12 @@ fix for each one that loses no work. The finding table is in the [ws reference](
 - If a bot stays silent, choose **Run doctor** in the chat header or bot menu. **Fix** applies available
   repairs and checks again. Follow the remaining actions and check **Chats** before sending another
   message. See [Bots diagnostics](bots.md#if-bots-stops-responding).
+- If the list above the message field says **Paused**, the last turn was stopped or failed. Click **Resume** or write
+  a new message. Telegram messages and automations of that chat wait too.
 - If Codex reports `shell_environment_policy`, check `~/.codex/config.toml` and the project's
-  `.codex/config.toml`. Keep `inherit = "core"`. Allow `HERDR_*`, `HOME` and `PATH` through any
+  `.codex/config.toml`. The bot checks the policy only when `inherit = "none"`, or when it has `include_only`,
+  `exclude` or `filters`, or `set` changes `PATH` or `HOME`. With any other `inherit`, `"core"` included, and
+  none of these, the check is skipped. Allow `HERDR_*`, `HOME` and `PATH` through any
   `include_only` or `filters` rules. Check that `exclude` and `set` leave the same home and that
   `herdr-bots` resolves to `~/.local/bin/herdr-bots`. Choose **Run doctor** for chat. For a worker,
   check its working directory and start the assignment again. If you use a private hc session,
@@ -152,6 +174,14 @@ fix for each one that loses no work. The finding table is in the [ws reference](
   ```sh
   herdr-agents limits -providers claude,codex,opencode
   ```
+
+## Sessions offers only Open a copy
+
+**Open a copy** means a terminal in the session's folder runs the same agent without identifying its session.
+If Herdr cannot tell which folder the terminal is in, it offers a copy for all unlabelled sessions of that agent
+on this machine. Turn on the agent's switch under **Agent activity → Sessions** and restart the agent in that
+terminal. The hook labels the terminal when the session starts. See [where the data comes from](agents.md#where-the-data-comes-from)
+for cases where the hook cannot do this.
 
 ## A language server does not start
 

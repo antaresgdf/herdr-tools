@@ -31,6 +31,9 @@ The mods run inside Herdr with your rights. Read this before you add the layout.
 - `~/.local/state/herdr-tools/` — the language-server daemon's state (mode `0600`) and log.
 - `~/.local/share/herdr-bots/` — [bot homes and data](docs/bots.md#data-and-removal), including plain-text
   conversations, memory, hooks, history, items, run results, attachments and Telegram account and chat IDs.
+- `~/.claude/settings.json` and `~/.codex/hooks.json` — one `SessionStart` hook, only when you turn it on under
+  **Agent activity → Sessions**. It runs `herdr-tools session-hook`, which puts the session ID on the Herdr terminal
+  and sends nothing. Codex notes your trust in `~/.codex/config.toml`. [Details](docs/agents.md#where-the-data-comes-from).
 - The user cache folder (`~/Library/Caches/herdr-agents/` on macOS) — the token-count cache.
 - In your projects: `.ws.json`, `.ws-task.json`, task folders `<project>.tasks/`, and what you ask for
   (commits, branches, removed worktrees).
@@ -39,6 +42,8 @@ The mods run inside Herdr with your rights. Read this before you add the layout.
 Codex or Pi with your permissions, without a sandbox or per-action approvals. They can read secrets, change
 projects and send data over the network. Shell prechecks also run as you. Other processes running as
 you can give the bot instructions, as can the [Telegram account](docs/bots.md#telegram) you confirm in **Channels**.
+A [chat in a project folder](docs/bots.md#chat-in-a-project-folder) is different: its agent follows its own settings and asks
+you, until you choose **Full permissions** for that folder.
 When you [switch the agent](docs/bots.md#agent-and-model), an excerpt of the conversation goes to the new agent's
 provider. Files you attach are copied to the run's folder and the agent can send their contents too.
 
@@ -72,18 +77,26 @@ token in macOS Keychain (`herdr-bots.telegram`, account = bot UUID) or in the bo
 | `api.telegram.org` (when connecting or connected) | bot token, polling, replies, files, questions, terminal alerts and optional nightly summaries |
 | your git remotes | fetch, pull, push, `ws repo origin` checks |
 | the commit agent's provider | `ws message` (**✦ Generate**) sends the staged diff, up to 60 KB |
-| machines from `hc machine ls` | the release, sent through `hc` |
+| machines from `hc machine ls` | the release, sent through `hc`; **Update** also sends hc, the mods and layout of this computer's Herdr |
 
 **Local services.** The language-server daemon listens on `127.0.0.1` only and refuses connections without the
 token from its state file. While a dialog hands over the passphrase of another machine's SSH key, `herdr-tools
 unlock` listens there too: for one connection with a one-time token, at most 30 seconds. The passphrase goes through
 `hc` to `ssh-add` on that machine; it is in no file, argument, environment or shared state.
+`herdr-tools login` takes the passphrase of a key here, or a machine's password, the same way and gives it to
+`ssh-add` or ssh on this computer. A passphrase is stored only when you tick the macOS Keychain. An unknown or changed
+server key is never accepted there: you decide in a terminal.
 
 **Other machines.** In a space on a machine from `hc machine ls`, the mods run `ws`, `git`, `rg` and `sh` there
 through `hc` and read what they print as data: JSON of a known shape, file text up to 7 MB, images up to 5 MB.
 Nothing a machine prints runs here. git, `ws message` (**✦ Generate**) and pushes use that machine's own
 credentials and agent sign-ins. Plan limits are read there too, with that machine's sign-ins, from that machine;
 only a hash of the account's id comes back to tell accounts apart.
+**Update** under a machine brings it up to this computer with `herdr-tools update`: `hc machine update` for
+Herdr core, the release in use here, and this computer's Herdr mods and `herdr-ws` layout. The mods there go
+first to `${XDG_DATA_HOME:-~/.local/share}/herdr-tools/backups/` there (the last three stay). It asks nothing of
+the internet, except for the agents you tick: `claude update` or `codex update` runs there and downloads as it does
+in a terminal.
 
 ## How the release is checked
 

@@ -3,8 +3,10 @@ package daemon
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -47,6 +49,10 @@ func (g processGroup) alive(ctx context.Context) bool {
 
 func (p *batch) checkAccess() {
 	h := p.h
+	if p.Project != "" {
+		p.checkProject()
+		return
+	}
 	if !p.Trusted() {
 		h.access = agent.Diagnosis{Stage: "trust", Code: "trust", Message: "Confirm full access to this bot home.", Action: "Trust"}
 		h.profile = agent.Profile{}
@@ -66,6 +72,79 @@ func (p *batch) checkAccess() {
 	if !p.allowed && !h.probing && !p.now.Before(h.retryProbe) {
 		h.probing, p.probe = true, true
 	}
+}
+
+// checkProject leaves agents to checkSides: every chat of a folder has its own.
+func (p *batch) checkProject() {
+	h := p.h
+	if info, err := os.Stat(p.Project); err != nil || !info.IsDir() {
+		h.access = agent.Diagnosis{Stage: "folder", Code: "folder", Message: "Cannot open " + p.Project + ".", Action: "Restore the folder or allow access to it."}
+	} else if !p.Trusted() {
+		h.access = agent.Diagnosis{Stage: "trust", Code: "trust", Message: "Confirm that you trust this folder.", Action: "Trust"}
+	} else {
+		h.access = agent.Diagnosis{Stage: "ready"}
+	}
+	p.allowed = h.access.Code == ""
+}
+
+// sideAccess is the sign-in of an agent that only separate chats use.
+type sideAccess struct {
+	agent.Diagnosis
+	probing bool
+	retry   time.Time
+}
+
+// checkSides probes the agents of separate chats, each once. A failed one is
+// checked again while a message waits for it or after the owner asks.
+func (p *batch) checkSides() {
+	if !p.Trusted() || p.Project != "" && !p.allowed {
+		return
+	}
+	h := p.h
+	// Many folders may have chats. Only those in use start their agents to check them.
+	idle := p.Project != "" && p.now.Sub(p.OpenedAt()) > 24*time.Hour
+	waits := map[agent.Profile]bool{}
+	for id, c := range p.s.Conversations {
+		if !p.sideChat(id) || c.Profile == p.Agent && p.Project == "" {
+			continue
+		}
+		waits[c.Profile] = waits[c.Profile] || slices.ContainsFunc(p.runs, func(r botrun.Run) bool { return r.Conversation == id && r.EndedAt.IsZero() })
+	}
+	maps.DeleteFunc(h.sides, func(profile agent.Profile, _ *sideAccess) bool { _, used := waits[profile]; return !used })
+	for profile, wait := range waits {
+		a := h.sides[profile]
+		if a == nil {
+			a = &sideAccess{Diagnosis: agent.Diagnosis{Stage: "checking"}}
+			h.sides[profile] = a
+		}
+		if err := profile.Require(agent.Bot); err != nil {
+			a.Diagnosis = agent.Diagnosis{Stage: "agent", Code: "unsupported", Message: err.Error(), Action: "Choose a chat agent."}
+			continue
+		}
+		again := a.Code != "" && (a.retry.IsZero() || wait && !p.now.Before(a.retry))
+		if !a.probing && (a.Stage == "checking" && (wait || !idle) || again) {
+			a.probing = true
+			p.sides = append(p.sides, profile)
+		}
+	}
+}
+
+// access is the sign-in that the conversation's next turn needs.
+func (p *batch) access(id string) agent.Diagnosis {
+	if p.Trusted() && p.sideChat(id) && (p.Project == "" || p.h.access.Code == "") {
+		if profile := p.s.Conversations[id].Profile; profile != p.Agent || p.Project != "" {
+			if a := p.h.sides[profile]; a != nil {
+				return a.Diagnosis
+			}
+			return agent.Diagnosis{Stage: "checking"}
+		}
+	}
+	return p.h.access
+}
+
+func (p *batch) ready(r botrun.Run) bool {
+	a := p.access(r.Conversation)
+	return p.Trusted() && a.Stage == "ready" && a.Code == ""
 }
 
 // Retire can own write.lock while waiting for work.lock. Cancel independently
@@ -90,7 +169,7 @@ func (p *batch) watchHome(parent context.Context) (context.Context, context.Canc
 	return ctx, cancel
 }
 
-func (p *batch) probeChat(parent context.Context) agent.Diagnosis {
+func (p *batch) probeChat(parent context.Context, profile agent.Profile) agent.Diagnosis {
 	ctx, stop := p.watchHome(parent)
 	defer stop()
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -100,11 +179,11 @@ func (p *batch) probeChat(parent context.Context) agent.Diagnosis {
 		defer work.Close()
 		var path string
 		if path, err = p.loginPath(ctx); err == nil {
-			spec, _ := agent.Lookup(p.Agent.Agent)
-			return spec.Chat.Probe(ctx, agent.Launch{Path: path, Dir: p.Home, Profile: p.Agent})
+			spec, _ := agent.Lookup(profile.Agent)
+			return spec.Chat.Probe(ctx, agent.Launch{Path: path, Dir: p.Dir(), Profile: profile, Project: p.Project != "", Ask: p.Asks()})
 		}
 	}
-	return agent.Diagnosis{Stage: "cli", Code: "launch", Message: err.Error(), Action: "Check the bot directory and PATH."}
+	return agent.Diagnosis{Stage: "cli", Code: "launch", Message: err.Error(), Action: "Check the folder and PATH."}
 }
 
 func readReset(path, turn string) time.Time {
@@ -125,9 +204,9 @@ func (t *chatTurn) start(ctx context.Context, history bool) (agent.Process, erro
 	if spec.Chat == nil {
 		return nil, errors.New(agent.Bot.Reason())
 	}
-	return spec.Chat.Start(ctx, agent.Launch{Path: path, Dir: t.Home, Profile: t.profile, Resume: t.ref,
+	return spec.Chat.Start(ctx, agent.Launch{Path: path, Dir: t.Dir(), Profile: t.profile, Resume: t.ref, Project: t.Project != "", Ask: t.Asks(),
 		BotID: r.Bot, RunID: r.Run, ConversationID: r.Conversation, Attempt: r.Attempt, HistoryOnly: history,
-		NativeTurn: t.conversation.CurrentSegment.LastNativeTurn, ReadReset: readReset,
+		NativeTurn: t.conversation.CurrentSegment.LastNativeTurn, Added: slices.AppendSeq(t.joined, maps.Keys(t.added)), ReadReset: readReset,
 		OnStart: func(pid int) error {
 			group, err := identify(ctx, pid)
 			if err != nil {

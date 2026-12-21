@@ -210,7 +210,7 @@ test("a truncated snapshot does not prevent the button from installing the missi
   fake.exec = async (_cmd, flags) => {
     if (flags[2] === "herdr-tools-install") { installed++; return ok({}); }
     if (!installed) return error("Not installed", 127);
-    return ok(flags.at(-1) === "version" ? version : flags[4] === "inbox" ? fixture("inbox") : flags[4] === "chats" ? { runs: [] } : []);
+    return ok(flags.at(-1) === "version" ? version : flags[4] === "inbox" ? fixture("inbox") : flags[4] === "chats" ? { conversations: [], runs: [] } : []);
   };
   new Button(cx);
   await flush();
@@ -277,7 +277,7 @@ test("Run now follows the queued id until completion without clearing an edit er
   const calls = respond(([cmd, sub]) => {
     if (cmd === "show") return ok(bot);
     if (cmd === "chats") return sub === "show" ? ok({ run: finished ? task : { id: task.id, status: "running" } })
-      : ok({ sessions: [], runs: [task] });
+      : ok({ conversations: [], sessions: [], runs: [task] });
     if (sub === "list") return ok(removed ? [] : [rule]);
     if (sub === "show") return ok(rule);
     if (sub === "runs") return ok([task]);

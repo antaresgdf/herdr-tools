@@ -27,10 +27,10 @@ export function card(t, attention = false) {
     .bg(attention ? tint(t.blocked, "0b") : t.surface).border_color(attention ? tint(t.blocked, "60") : t.border);
 }
 
-export function trust(t, home) {
+export function trust(t, home, project = false) {
   return v_flex().gap(4).text_size(12).text_color(t.muted)
     .child(row().child(div().font_semibold().text_color(t.foreground).child("Trust")).child(clip(home)))
-    .child("The bot, workers and reviewer have your full permissions to run commands and edit files without a sandbox or approval prompts. Project hooks and MCP servers may run. Codex may mark this folder as trusted in its settings.");
+    .child(project ? "The agent works in this folder as in a terminal. Its hooks, MCP servers and settings from this folder may run. Codex may mark the folder as trusted in its settings." : "The bot, workers and reviewer have your full permissions to run commands and edit files without a sandbox or approval prompts. Project hooks and MCP servers may run. Codex may mark this folder as trusted in its settings.");
 }
 
 export function link(t, id, text, action) {

@@ -124,6 +124,10 @@ function outcome(e) {
 
 const open = ["running", "question", "stopping", "reconciling"];
 
+// An idle chat passes a new message through its queue for a moment. The owner's own
+// stays in the feed then, so it does not leave for the queue and come back.
+export const waitsBehind = (snapshot, id) => snapshot.state !== "queued" && !!snapshot.queue?.some(q => q.messageId === id);
+
 // Journal rows have stable positions. A live item overlays only its own attempt.
 // What the agent did goes into its turn, what it says to the owner stays in the feed.
 export function transcript(events, snapshot, pending) {
@@ -159,6 +163,10 @@ export function transcript(events, snapshot, pending) {
         messages.add(e.messageId);
         if (e.kind === "start") introductions.add(key);
         else push({ ...e, sourceTitle: sourceTitle(e) });
+        break;
+      case "message_added":
+        messages.add(e.messageId);
+        push({ ...e, event: "message", run: e.added });
         break;
       case "accepted":
         turn(e).at = e.at;
@@ -246,7 +254,7 @@ export function transcript(events, snapshot, pending) {
     if (tail?.text) add({ run, attempt: n, event: "text", pos: tail.itemId, partial: true, ...tail });
   }
   for (const e of pending.values()) {
-    if (messages.has(e.messageId) || snapshot.queue?.some(q => q.messageId === e.messageId)) continue;
+    if (messages.has(e.messageId) || waitsBehind(snapshot, e.messageId)) continue;
     messages.add(e.messageId);
     rows.push({ ...e, event: "message", pos: e.messageId, author: "owner", sending: true });
   }

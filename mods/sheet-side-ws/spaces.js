@@ -6,13 +6,14 @@
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, machines, panes, run, openOverlay, exec, hc, shared, setShared, watchFolder, window, checking, layoutOptions } from "./herdr.js";
+import { spaces, machines, panes, run, openOverlay, exec, hc, shared, setShared, watchFolder, window, checking, layoutOptions, notify } from "./herdr.js";
 import { arrange, topStatus } from "./group.js";
 // dialogs.js is a copy of shared/dialogs.js: the ws-git mod's dialogs.
-import { reposDialog, spaceDialog, WS_SPACES } from "./dialogs.js";
+import { loginDialog, reposDialog, spaceDialog, updateDialog, WS_SPACES } from "./dialogs.js";
 import { KEYS, MODS } from "./contracts.js";
 import { tool } from "./env.js";
 import { execOn, MachineAway, MachineBusy } from "./machines.js";
+import { behind, CHECK_TIMEOUT, checkDue, entryOf, headline, noticeCommand, signature } from "./machineupdate.js";
 
 // Where a space is now: its first terminal's live folder, else where it was made.
 // `ps`: panes(), read once by the caller (each read copies every pane).
@@ -143,6 +144,7 @@ export class SpaceList {
     this.findings = {}; // project group -> what `ws check` found (a count), null: unknown
     this.checkedProject = {}; // project group -> when `ws check` last ran
     this.composeAt = shared(COMPOSE_CHANGED); // the last composition change seen
+    this.loginAt = shared(KEYS.loggedIn); // the last login seen
     this.wsStale = new Set(); // places whose `ws where` is read again: a project changed
     this.published = ""; // the last KEYS.wsSpaces written, as JSON
     this.checked = {}; // location key -> when it was last looked at
@@ -161,6 +163,7 @@ export class SpaceList {
     this.activeAt = -1; // the active space's place among the list's children (headers and rows), -1 when not drawn
     this.machines = [];
     this.machinesLoaded = false;
+    this.updateChecks = new Set(); // machines herdr-tools update -check runs for now
     try {
       this.reconnecting = JSON.parse(localStorage.getItem("machines.reconnecting") ?? "{}");
       if (!this.reconnecting || typeof this.reconnecting !== "object" || Array.isArray(this.reconnecting)) this.reconnecting = {};
@@ -191,6 +194,17 @@ export class SpaceList {
       this.wsStale = new Set(Object.keys(this.ws));
       for (const k of this.wsStale) due.add(k);
       this.checkedProject = {};
+    }
+    const loggedIn = shared(KEYS.loggedIn);
+    if (loggedIn !== this.loginAt) {
+      this.loginAt = loggedIn;
+      this.refreshMachines(cx);
+    }
+    // The Update dialog checked or updated a machine: its header row changes.
+    const updates = shared(KEYS.machineUpdates);
+    if (updates !== this.updatesSeen) {
+      this.updatesSeen = updates;
+      cx.notify();
     }
     if (due.size) this.refreshGit(due, cx);
     this.checkProjects(now, cx);
@@ -292,10 +306,45 @@ export class SpaceList {
             repaired = true;
           }
           if (repaired) this.save("machines.reconnecting", this.reconnecting);
+          this.checkUpdates(known, cx);
         }
       } catch {}
       cx.notify();
     });
+  }
+
+  // checkUpdates compares each connected machine that is due (machineupdate.js)
+  // with this computer, records it in shared KEYS.machineUpdates for the
+  // header's Update and ws-git's dialog, and tells once of each new set of
+  // versions behind, with a notice that opens the dialog.
+  checkUpdates(known, cx) {
+    const now = Date.now();
+    for (const m of known) {
+      if (this.updateChecks.has(m.name) || !checkDue(shared(KEYS.machineUpdates)?.[m.name], m, now)) continue;
+      this.updateChecks.add(m.name);
+      cx.spawn(async cx => {
+        /** @type {{ report?: import("./machineupdate.js").Report, error?: string, core?: string }} */
+        let found;
+        try {
+          const r = await tool("herdr-tools", ["update", "-check", "-on", m.name], { on: null, timeout: CHECK_TIMEOUT });
+          if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim().split("\n").at(-1) || `exit code ${r.code}`);
+          found = { report: JSON.parse(r.stdout), core: m.version };
+        } catch (e) {
+          found = { error: String(e?.message ?? e), core: m.version };
+        }
+        this.updateChecks.delete(m.name);
+        const all = shared(KEYS.machineUpdates) ?? {};
+        const entry = entryOf(all[m.name], Date.now(), found);
+        const sig = signature(entry.report);
+        if (sig && sig !== entry.told) {
+          entry.told = sig;
+          notify({ title: `Update available on ${m.name}`, body: headline(entry.report), level: "info",
+            action: { name: `${MODS.wsGit}.${noticeCommand(m.name)}` } });
+        }
+        setShared(KEYS.machineUpdates, { ...all, [m.name]: entry });
+        cx.notify();
+      });
+    }
   }
 
   rebuilt(machine) {
@@ -561,14 +610,25 @@ export class SpaceList {
       const connected = !m || machine?.state === "connected";
       const rebuilt = this.rebuilt(machine) || !!repair;
       const login = machine?.state === "needs_login" ? `hc machine login ${m}` : null;
+      const logIn = () => openOverlay(loginDialog({ machine: m }));
+      const report = m ? shared(KEYS.machineUpdates)?.[m]?.report : undefined;
+      const updatable = connected && behind(report).length > 0;
+      const update = () => openOverlay(updateDialog({ machine: m }));
       const folded = this.folded.has(m);
       const icon = svg(`mods/workspace-chrome/${m ? "server" : "monitor"}.svg`).size(13).flex_none();
       const badge = div().absolute().right(-3).bottom(-2).size(6).rounded(3).border_1().border_color(t.chrome).bg(connected ? t.ansi2 : t.dim);
       const head = h_flex().id(`machine-${m ?? "local"}`).h(26).flex_none().px(collapsed ? 0 : 8).gap(7).items_center().text_size(11).text_color(t.dim)
-        .when(collapsed, el => el.mt(4).w(RAIL_CELL).justify_center().rounded(6).tooltip(login ? `${m} needs a login: run ${login}. Click for Copy.` : m ? `${m} · ${connected ? "connected" : (machine?.state ?? "asleep").replace(/_/g, " ")}` : "This computer"))
+        .when(collapsed, el => el.mt(4).w(RAIL_CELL).justify_center().rounded(6).tooltip(login ? `${m} needs a login. Click to log in.`
+          : updatable ? `${m}: ${headline(report)}. Click to update.`
+          : m ? `${m} · ${connected ? "connected" : (machine?.state ?? "asleep").replace(/_/g, " ")}` : "This computer"))
         .cursor_pointer().hover(s => s.bg(t.hover))
+        .when(Boolean(m), el => el.on_mouse_down("right", (_e, cx) => {
+          cx.stop_propagation();
+          openOverlay({ mod: MODS.sidebar, kind: "popup", width: 216, height: 80, props: { menu: "machine", machine: m } });
+        }))
         .on_click((_e, cx) => {
-          if (collapsed && login) { run("app.settings", { section: "machines" }); return; }
+          if (collapsed && login) { logIn(); return; }
+          if (collapsed && updatable) { update(); return; }
           folded ? this.folded.delete(m) : this.folded.add(m);
           this.save("machines.folded", [...this.folded]);
           cx.notify();
@@ -577,7 +637,8 @@ export class SpaceList {
           .flex_none().text_color(t.blocked).tooltip("Agents stop when you disconnect. Click for the fix.")
           .on_click((_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "machine-add", kind: "dialog", width: 560 }); }).child("⚠")))
         .when(!collapsed, el => el.child(icon))
-        .when(collapsed, el => el.child(div().relative().flex_none().child(icon).when(Boolean(m), el => el.child(badge))))
+        .when(collapsed, el => el.child(div().relative().flex_none().child(icon).when(Boolean(m), el => el.child(badge))
+          .when(updatable, el => el.child(div().absolute().right(-3).top(-2).size(5).rounded_full().bg(t.accent)))))
         .when(!collapsed, el => el.child(div().flex_1().truncate().child(m ?? "This computer"))
           .when(!connected && !rebuilt && !login, el => el.child(div().flex_none().child((machine?.state ?? "asleep").replace(/_/g, " "))))
           .when(rebuilt, el => el.child(h_flex().flex_none().gap(3).items_center()
@@ -600,14 +661,26 @@ export class SpaceList {
         .when(!collapsed, el => el.child(svg("mods/workspace-chrome/plus.svg").size(12)).child("New space there"));
       if (!collapsed && rebuilt) { before += 1; return [head]; }
       const cell = collapsed ? railCell : (el) => el;
-      const guidance = !collapsed && login ? [v_flex().px(8).pb(6).gap(3).flex_none()
-        .child(div().text_size(11).text_color(t.blocked).child("needs a login: run"))
-        .child(h_flex().gap(5).items_center()
-          .child(div().flex_1().min_w(0).truncate().tooltip(login).text_size(11).text_color(t.muted).child(login))
-          .child(div().id(`machine-login-copy-${m}`).flex_none().px(5).py(2).rounded(4)
-            .text_size(11).text_color(t.foreground).bg(t.raised).cursor_pointer().hover(s => s.bg(t.hover))
-            .on_click((_e, cx) => { cx.stop_propagation(); cx.write_to_clipboard(login); this.copiedLogin = login; cx.notify(); })
-            .child(this.copiedLogin === login ? "Copied" : "Copy")))] : [];
+      // Under the header, its text in line with the machine's name.
+      const guidance = !collapsed && login ? [h_flex().h(28).flex_none().pl(28).pr(8).gap(4).items_center().text_size(11)
+        .child(div().flex_1().min_w(0).truncate().text_color(t.blocked).child("Needs a login"))
+        .child(h_flex().id(`machine-login-copy-${m}`).h(20).flex_none().px(5).items_center().rounded(5)
+          .text_color(t.dim).cursor_pointer().hover(s => s.bg(t.hover).text_color(t.foreground))
+          .tooltip(`Copy ${login}`)
+          .on_click((_e, cx) => { cx.write_to_clipboard(login); this.copiedLogin = login; cx.notify(); })
+          .child(this.copiedLogin === login ? "Copied" : "Copy"))
+        .child(h_flex().id(`machine-login-${m}`).h(20).flex_none().px(7).items_center().rounded(5)
+          .border_1().border_color(t.input).bg(t.raised).text_color(t.foreground).cursor_pointer().hover(s => s.bg(t.hover))
+          .tooltip("With an SSH key or a password")
+          .on_click(logIn)
+          .child("Log in"))]
+        : !collapsed && updatable ? [h_flex().h(28).flex_none().pl(28).pr(8).gap(4).items_center().text_size(11)
+          .child(div().id(`machine-update-why-${m}`).flex_1().min_w(0).truncate().text_color(t.accent).tooltip(headline(report)).child("Update available"))
+          .child(h_flex().id(`machine-update-${m}`).h(20).flex_none().px(7).items_center().rounded(5)
+            .border_1().border_color(t.input).bg(t.raised).text_color(t.foreground).cursor_pointer().hover(s => s.bg(t.hover))
+            .tooltip(`Bring ${m} up to this computer`)
+            .on_click(update)
+            .child("Update"))] : [];
       const items = [cell(head), ...guidance, ...(folded ? [] : mine.length ? mine.map(draw) : [loading(m) ? loadingRow(m) : cell(empty)])];
       const first = folded ? -1 : mine.findIndex(active);
       if (first >= 0) this.activeAt = before + 1 + guidance.length + first;

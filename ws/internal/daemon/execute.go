@@ -29,7 +29,7 @@ func (p *batch) decide(before botrun.Run, d botrun.Decision, again reconsider) {
 		case botrun.OpenProcess:
 			continue
 		case botrun.PostCard:
-			if _, delivered := p.cards[r.ID]; delivered || p.h.inboxDown && r.Reason != "precheck_error" {
+			if _, delivered := p.cards[r.ID]; p.Project != "" || delivered || p.h.inboxDown && r.Reason != "precheck_error" {
 				continue
 			}
 		case botrun.CheckCommand:

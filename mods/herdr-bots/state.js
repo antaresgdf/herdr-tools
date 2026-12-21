@@ -65,7 +65,7 @@ const reasons = {
   precheck: "No work", precheck_error: "Precheck failed", descendant: "Own agent", removed: "Automation removed",
   nothing_new: "Nothing new", hook_missing: "Missing answer", exited: "Agent exited", delivery_unknown: "Delivery unconfirmed",
   empty_answer: "Empty answer", stale: "Automation disabled or changed", agent_error: "Agent failed", canceled: "Canceled",
-  session_lost: "The agent can’t open its saved session.", withdrawn: "Removed from the queue",
+  session_lost: "The agent can’t open its saved session.", withdrawn: "Removed from the queue", added: "Joined the running turn",
   superseded: "A newer message or successful scheduled run took priority",
   "unknown reset": "Unknown limit reset time", expired: "Sign-in expired", signed_out: "Not signed in",
   unauthorized: "Sign-in refused", http: "Plan limits unavailable", format: "Unexpected plan limits response",
@@ -104,6 +104,16 @@ export const available = (at, days, now = Date.now()) => !at || now - Date.parse
 export const timeout = () => "The background task reached its 30-minute limit.";
 export const runTitle = (run) => run?.number ? `Run ${run.number}` : "Run";
 export const terminalTitle = (a) => a.item ? `#${a.item} worker` : a.chat ? "Home Chat" : runTitle(a.run);
+export const agentNames = { codex: "Codex", claude: "Claude Code", pi: "Pi" };
+export const chatStates = {
+  checking: "Checking setup", trust: "Needs permission", waiting_login: "Sign in required", unsupported: "Chat unavailable",
+  queued: "Queued", paused: "Queue paused", question: "Needs you", stopping: "Stopping", draining: "Finishing",
+  waiting_limit: "Usage limit reached", reconciling: "Checking progress", interrupted: "Interrupted",
+  error: "Needs attention", stopped: "Daemon stopped",
+};
+export const chatTitle = c => c.main ? "Home Chat" : c.title || "New chat";
+// The saved list knows every chat. What each one does now is only in the daemon's status.
+export const liveChats = (all, b) => all.map(c => ({ ...c, state: b.chats.find(x => x.id === c.id)?.state }));
 const priority = ["blocked", "error", "not_ready", "pending", "working", "paused", "waiting_limit", "deferred_limit", "next", "idle"];
 
 function summarize(b, now, source) {
@@ -115,6 +125,8 @@ function summarize(b, now, source) {
   const missing = b.hooks?.missing.length > 0;
   const channel = b.telegram && source.status !== "ok" && (source.status === "conflict" ? "Telegram conflict" : "Telegram connection failed");
   const failed = Boolean(missing || b.error || channel || active.some(a => a.status === "error"));
+  // A daemon of an earlier version runs until this mod replaces it.
+  const chats = b.chats ?? [], busy = chats.find(c => c.state === "running"), held = chats.find(c => c.state === "paused");
   const job = b.items.find(i => i.status === "working");
   const byId = new Map(b.unready?.map(r => [r.id, r]));
   for (const r of b.waiting) byId.set(r.id, r);
@@ -123,7 +135,7 @@ function summarize(b, now, source) {
   const night = b.tidy.nextAt;
   const next = night && (!b.next || Date.parse(night) < Date.parse(b.next.at)) ? { name: "Tidy-up", at: night } : b.next;
   const state = b.needsYou ? "blocked" : failed ? "error" : !b.ready ? "not_ready" : b.setup === "pending" ? "pending"
-    : working || job || b.chatState === "running" ? "working" : b.paused ? "paused" : first ? first.status : next ? "next" : "idle";
+    : working || job || busy ? "working" : b.paused || held ? "paused" : first ? first.status : next ? "next" : "idle";
   let info;
   switch (state) {
     case "blocked": {
@@ -136,7 +148,7 @@ function summarize(b, now, source) {
     case "error": info = missing ? "Missing hook data" : explain(b.error) || channel || "Agent failed"; break;
     case "pending": info = "Finish the introduction in Home Chat"; break;
     case "working": {
-      if (!working) { info = job?.title ?? "Working in Home Chat"; break; }
+      if (!working) { info = job?.title ?? "Working in " + chatTitle(busy); break; }
       const start = working.run?.startedAt ?? working.startedAt;
       info = (working.run?.automationName || working.name || terminalTitle(working)) + (start ? ` · ${Math.floor((now - Date.parse(start)) / 60000)}m` : "");
       break;
@@ -146,10 +158,14 @@ function summarize(b, now, source) {
     case "waiting_limit": info = first?.status === state ? (first.automationName || runTitle(first)) + " · " + waitDetail(first) : explain(state); break;
     case "next": info = `Next · ${next.name} at ${stamp(next.at, now)}`; break;
     case "idle": info = label("ready"); break;
+    case "paused": info = held ? "Messages wait in " + chatTitle(held) : explain(state); break;
     default: info = explain(state);
   }
-  return { ...b, waiting: waits, active, blocked, missing, failed, state, info };
+  return { ...b, chats, waiting: waits, active, blocked, missing, failed, state, info };
 }
+
+// A folder's chats in spaces are no bot: they have their own list and no panel.
+export const owners = s => [...s.bots, ...s.projects ?? []];
 
 export function parseStatus(text, now) {
   let s;
@@ -160,14 +176,15 @@ export function parseStatus(text, now) {
 }
 
 export function summary(s, now) {
-  const bots = s.bots.map(b => summarize(b, now, s.daemon.sources.telegram[b.id]))
+  const projects = owners(s).filter(b => b.project);
+  const bots = owners(s).filter(b => !b.project).map(b => summarize(b, now, s.daemon.sources.telegram[b.id]))
     .sort((a, b) => priority.indexOf(a.state) - priority.indexOf(b.state));
   const ids = new Set(bots.map(b => b.id));
   const items = s.inbox.items.filter(i => ids.has(i.bot));
   const inbox = items.length === s.inbox.items.length ? s.inbox : { items, unread: s.more ? s.inbox.unread : items.filter(i => !i.read).length };
   const needs = bots.reduce((n, b) => n + b.needsYou, 0);
   const stopped = now - Date.parse(s.daemon.tickAt) > 90000;
-  return { ...s, bots, inbox, needs, stopped, failed: stopped || s.daemon.sources.herdr.status === "error" || bots.some(b => b.failed) };
+  return { ...s, bots, projects, inbox, needs, stopped, failed: stopped || s.daemon.sources.herdr.status === "error" || bots.some(b => b.failed) };
 }
 
 // The CLI can finish before the next daemon snapshot.
@@ -188,7 +205,7 @@ export function notices(s, seen) {
     if (!old.has(key)) fresh.push({ key, title, body, level });
   }
   const names = new Map(s.bots.map(b => [b.id, b.name]));
-  for (const b of s.bots) for (const id of b.questionChats ?? [])
+  for (const b of owners(s)) for (const id of b.questionChats ?? [])
     add(`chat_${b.id}_${id}`, b.name + " · Needs you", "Open chat to answer", "error");
   for (const b of s.bots) for (const a of b.blocked)
     add(`blocked_${b.id}_${a.terminal}`, b.name + " · Needs you", terminalTitle(a) + " waits for input", "error");
@@ -209,6 +226,23 @@ export function notices(s, seen) {
   if (s.daemon?.inboxError || unread < s.inbox.unread) for (const key of old)
     if (key.startsWith("inbox_") && names.has(key.split("_")[1])) keys.push(key);
   return { keys, fresh };
+}
+
+/**
+ * What the tabs of chats show about them. A turn that ended unseen stays "done"
+ * until its tab shows.
+ * @param {Record<string, any>} entries KEYS.botsProjects
+ * @param {Set<string>} seen conversations in sight
+ */
+export function tabStates(entries, projects, seen) {
+  const asking = new Set(projects.flatMap(p => p.questionChats ?? []));
+  const chats = new Map(projects.flatMap(p => p.chats).map(c => [c.id, c]));
+  return Object.fromEntries(Object.entries(entries).map(([pane, e]) => {
+    const c = chats.get(e.conversation), was = e.status ?? null;
+    const status = asking.has(e.conversation) ? "blocked" : c?.state === "running" ? "working"
+      : was && c && !seen.has(e.conversation) ? "done" : null;
+    return [pane, { ...e, agent: c?.agent || e.agent, status }];
+  }));
 }
 
 export function questionTarget(name) {

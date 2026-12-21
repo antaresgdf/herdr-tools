@@ -33,12 +33,14 @@ type Run struct {
 	ID             string             `json:"id"`
 	Bot            string             `json:"bot"`
 	CreatedAt      time.Time          `json:"createdAt"`
+	QueueAt        time.Time          `json:"queueAt,omitzero"` // owner's place in the queue instead of CreatedAt
 	Source         string             `json:"source"`
 	Via            string             `json:"via,omitempty"`
 	Prompt         string             `json:"prompt"`
 	Attachments    []string           `json:"attachments,omitempty"` // relative to runs/<id>/input
 	Choice         *agent.Profile     `json:"choice,omitempty"`      // owner's pick, applied once this run is next
 	Fresh          bool               `json:"fresh,omitempty"`       // start a new agent session from the journal
+	Addition       *Addition          `json:"addition,omitempty"`    // handed to a running turn instead of getting its own
 	Item           int                `json:"item,omitempty"`
 	Worker         string             `json:"worker,omitempty"`
 	WorkerTurn     uint64             `json:"workerTurn,omitempty"`
@@ -85,6 +87,14 @@ type Run struct {
 	Result         Result             `json:"result,omitzero"`
 	Delivery       *Delivery          `json:"delivery,omitempty"`
 	RetryOf        string             `json:"retryOf,omitempty"`
+}
+
+// Addition names the turn that a message was handed to. The message leaves the
+// queue only when the agent confirms that it has ID.
+type Addition struct {
+	Run     string `json:"run"`
+	Attempt int    `json:"attempt"`
+	ID      string `json:"id"`
 }
 
 type Interruption struct {

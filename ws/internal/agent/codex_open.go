@@ -3,6 +3,7 @@ package agent
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os/exec"
@@ -57,7 +58,7 @@ func (codexAdapter) prepare(ctx context.Context, l Launch, probe bool, fields ma
 		if errors.Is(err, exec.ErrNotFound) {
 			d.fail("not_installed", "Codex is not on PATH.", "Install Codex CLI.")
 		} else {
-			d.fail("launch", err.Error(), "Check the bot directory and CLI.")
+			d.fail("launch", err.Error(), "Check the folder and the CLI.")
 		}
 		return nil, d
 	}
@@ -107,7 +108,7 @@ type shellPolicy struct {
 func (p *codexProcess) checkEnvironment(ctx context.Context, d *Diagnosis, policy shellPolicy, fields map[string]string) error {
 	_, pathSet := policy.Set["PATH"]
 	_, homeSet := policy.Set["HOME"]
-	if len(fields) == 0 || policy.Inherit != "none" && len(policy.IncludeOnly)+len(policy.Exclude)+len(policy.Filters) == 0 && !pathSet && !homeSet {
+	if len(fields) == 0 || p.launch.Project || policy.Inherit != "none" && len(policy.IncludeOnly)+len(policy.Exclude)+len(policy.Filters) == 0 && !pathSet && !homeSet {
 		return nil
 	}
 	cli := p.launch.program("herdr-bots")
@@ -169,12 +170,17 @@ func (p *codexProcess) inspect(ctx context.Context, d *Diagnosis, fields map[str
 			Providers map[string]struct {
 				EnvKey string `json:"env_key"`
 			} `json:"model_providers"`
+			Approval json.RawMessage `json:"approval_policy"`
+			Sandbox  json.RawMessage `json:"sandbox_mode"`
+			Profile  json.RawMessage `json:"default_permissions"`
 		}
 	}
 	if err := p.call(ctx, "config/read", params{"cwd": p.launch.Dir}, &reply); err != nil {
 		return err
 	}
 	cfg := reply.Config
+	set := func(v json.RawMessage) bool { return len(v) > 0 && string(v) != "null" }
+	p.ownApproval, p.ownSandbox = set(cfg.Approval), set(cfg.Sandbox) || set(cfg.Profile)
 	if err := p.checkEnvironment(ctx, d, cfg.Policy, fields); err != nil {
 		return err
 	}
@@ -261,6 +267,7 @@ func (p *codexProcess) inspect(ctx context.Context, d *Diagnosis, fields map[str
 		if p.images {
 			d.Capabilities = append(d.Capabilities, "image")
 		}
+		d.Capabilities = append(d.Capabilities, "add")
 		d.ModelName = m.Name
 		p.actual = Profile{Agent: "codex", Model: id, Effort: effort}
 		break
@@ -310,7 +317,18 @@ func (p *codexProcess) open(ctx context.Context, d *Diagnosis) error {
 	l := p.launch
 	d.Stage = "open"
 	method := "thread/start"
-	args := params{"cwd": l.Dir, "sandbox": "danger-full-access", "approvalPolicy": "never", "model": p.actual.Model}
+	args := params{"cwd": l.Dir, "model": p.actual.Model}
+	if !l.Ask {
+		args["sandbox"], args["approvalPolicy"] = "danger-full-access", "never"
+	} else {
+		// What Codex uses in a trusted folder: the owner has confirmed this one.
+		if !p.ownSandbox {
+			args["sandbox"] = "workspace-write"
+		}
+		if !p.ownApproval {
+			args["approvalPolicy"] = "on-request"
+		}
+	}
 	if p.actual.Effort != "" {
 		args["config"] = params{"model_reasoning_effort": p.actual.Effort}
 	}
@@ -324,9 +342,10 @@ func (p *codexProcess) open(ctx context.Context, d *Diagnosis) error {
 		args["ephemeral"] = false
 	}
 	var r struct {
-		Thread                                                     struct{ ID, Path string }
-		Model, ModelProvider, ReasoningEffort, ApprovalPolicy, Cwd string
-		Sandbox                                                    struct{ Type string }
+		Thread                                     struct{ ID, Path string }
+		Model, ModelProvider, ReasoningEffort, Cwd string
+		ApprovalPolicy                             json.RawMessage // a name or granular rules
+		Sandbox                                    struct{ Type string }
 	}
 	if err := p.call(ctx, method, args, &r); err != nil {
 		if l.Resume.ID != "" {
@@ -339,7 +358,7 @@ func (p *codexProcess) open(ctx context.Context, d *Diagnosis) error {
 		p.actual.Effort = actual.Effort
 	}
 	if r.Thread.ID == "" || l.Resume.ID != "" && r.Thread.ID != l.Resume.ID || r.ModelProvider != d.Provider ||
-		actual != p.actual || r.ApprovalPolicy != "never" || r.Sandbox.Type != "dangerFullAccess" || r.Cwd != l.Dir {
+		actual != p.actual || !l.Ask && (string(r.ApprovalPolicy) != `"never"` || r.Sandbox.Type != "dangerFullAccess") || r.Cwd != l.Dir {
 		return d.fail("session_mismatch", fmt.Sprintf("Unexpected Codex session %q, %s/%s (%s), %s, %s, %s.",
 			r.Thread.ID, r.ModelProvider, r.Model, r.ReasoningEffort, r.Cwd, r.ApprovalPolicy, r.Sandbox.Type), "Check the session and profile.")
 	}

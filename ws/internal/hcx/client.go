@@ -1,4 +1,4 @@
-// Package hcx runs hc for the bots daemon.
+// Package hcx runs hc for the bots daemon and herdr-tools.
 package hcx
 
 import (
@@ -113,6 +113,14 @@ type Terminal struct {
 	StatusMS int64 `json:"status_ms"`
 	Turn     uint64
 	ExitCode *int `json:"exit_code"`
+	// Foreground is the program in front, the leader of its process group. Nil while it changes.
+	Foreground *Process
+}
+
+type Process struct {
+	PID  int
+	Name string
+	CWD  string
 }
 
 type Status struct {
@@ -185,10 +193,32 @@ func (c Client) Send(ctx context.Context, address, text string, ifIdle bool) (bo
 	return result.Started, err
 }
 
+// Label sets key=value labels on a terminal; key= removes one.
+func (c Client) Label(ctx context.Context, address string, labels ...string) error {
+	return c.call(ctx, nil, &struct{}{}, append([]string{"label", "--json", address}, labels...)...)
+}
+
 func (c Client) Kill(ctx context.Context, address string) error {
 	return c.call(ctx, nil, &struct{}{}, "kill", "--json", address)
 }
 
 func (c Client) Remove(ctx context.Context, address string) error {
 	return c.call(ctx, nil, &struct{}{}, "rm", "--json", address)
+}
+
+// Machine is a machine added to hc and its connection now.
+type Machine struct {
+	Name   string
+	Target string // an ssh target, or with Via a command
+	Via    bool
+	State  string // connecting, connected, needs_login or unreachable
+	Why    string
+}
+
+// ConnectMachine makes hc connect to a machine now instead of at its next retry. hc signs in
+// with the keys ssh can use without a question; State says how that went.
+func (c Client) ConnectMachine(ctx context.Context, name string) (Machine, error) {
+	var m Machine
+	err := c.rpc(ctx, "machine.connect", map[string]string{"machine": name}, &m)
+	return m, err
 }

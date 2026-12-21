@@ -81,10 +81,11 @@ export class UsagePanel {
     };
     tick(cx);
     cx.timer.every(15_000, (cx) => tick(cx));
-    // The palette's "Agent activity" runs herdr-agents.activity: this block is always shown to take it.
+    // The palette's "Agent activity" and "Agent sessions" run herdr-agents.activity and .sessions: this block is always shown to take them.
     cx.spawn(async () => {
       for (;;) {
-        if ((await nextCommand()) === "activity") openActivity();
+        const name = await nextCommand();
+        if (name === "activity" || name === "sessions") openActivity(name);
       }
     });
   }

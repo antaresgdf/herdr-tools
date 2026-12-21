@@ -241,12 +241,23 @@ func (d *server) loop(ctx context.Context, poll <-chan time.Time) {
 						}
 						if p.probe {
 							async(func() func() {
-								access := p.probeChat(p.h.ctx)
+								access := p.probeChat(p.h.ctx, p.Agent)
 								return func() {
 									p.h.probing = false
 									if p.Agent == p.h.profile {
 										p.h.access = access
 										p.h.retryProbe = d.Now().Add(2 * time.Second)
+									}
+									refresh = true
+								}
+							})
+						}
+						for _, profile := range p.sides {
+							async(func() func() {
+								access := p.probeChat(p.h.ctx, profile)
+								return func() {
+									if a := p.h.sides[profile]; a != nil {
+										a.Diagnosis, a.probing, a.retry = access, false, d.Now().Add(2*time.Second)
 									}
 									refresh = true
 								}
@@ -333,6 +344,9 @@ func (d *server) loop(ctx context.Context, poll <-chan time.Time) {
 			} else if c.Action == "wake" {
 				for _, h := range d.homes {
 					h.retryProbe = time.Time{}
+					for _, a := range h.sides {
+						a.retry = time.Time{}
+					}
 					h.wake = h.busy
 				}
 				refresh = true

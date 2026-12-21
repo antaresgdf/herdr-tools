@@ -116,19 +116,28 @@ type Result struct {
 	ReadBytes int64 `json:"read_bytes"`
 }
 
-// DefaultSources are Claude Code's projects and Codex's sessions, archived ones too.
-func DefaultSources() ([]Source, error) {
+// Homes are the folders where Claude Code and Codex keep their settings and transcripts.
+func Homes() (claude, codex string, err error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return nil, err
+		return "", "", err
 	}
-	claude := os.Getenv("CLAUDE_CONFIG_DIR")
+	claude = os.Getenv("CLAUDE_CONFIG_DIR")
 	if claude == "" {
 		claude = filepath.Join(home, ".claude")
 	}
-	codex := os.Getenv("CODEX_HOME")
+	codex = os.Getenv("CODEX_HOME")
 	if codex == "" {
 		codex = filepath.Join(home, ".codex")
+	}
+	return claude, codex, nil
+}
+
+// DefaultSources are Claude Code's projects and Codex's sessions, archived ones too.
+func DefaultSources() ([]Source, error) {
+	claude, codex, err := Homes()
+	if err != nil {
+		return nil, err
 	}
 	return []Source{
 		{"claude", filepath.Join(claude, "projects")},

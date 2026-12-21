@@ -27,9 +27,13 @@ type codexProcess struct {
 	actual Profile
 	images bool
 	sent   bool
+	added  map[string]bool // messages for the running turn that Codex has not recorded yet
 	early  []codexFrame
 	phases map[string]string
+	edits  map[string][]FileChange // proposed changes by item, for their permission card
 	answer codexAnswer
+	// The owner's config.toml already decides these.
+	ownApproval, ownSandbox bool
 
 	questions map[string]*codexQuestion
 }
@@ -47,9 +51,13 @@ func startCodex(ctx context.Context, l Launch, fields map[string]string) (*codex
 	if exe == "" {
 		return nil, exec.ErrNotFound
 	}
-	args := slices.Concat(noMemories, []string{"-c", "features." + questionFeature + "=true", "-c", "suppress_unstable_features_warning=true"},
+	var memories []string
+	if !l.Project {
+		memories = noMemories
+	}
+	args := slices.Concat(memories, []string{"-c", "features." + questionFeature + "=true", "-c", "suppress_unstable_features_warning=true"},
 		codexEnvFlags(fields), []string{"app-server", "--listen", "stdio://"})
-	p := &codexProcess{calls: make(map[string]chan codexFrame), questions: make(map[string]*codexQuestion), phases: make(map[string]string)}
+	p := &codexProcess{calls: make(map[string]chan codexFrame), added: make(map[string]bool), questions: make(map[string]*codexQuestion), phases: make(map[string]string), edits: make(map[string][]FileChange)}
 	p.adjust = p.readReset
 	if err := p.start(ctx, l, exe, args, fields, p.read); err != nil {
 		return nil, err
@@ -58,6 +66,10 @@ func startCodex(ctx context.Context, l Launch, fields map[string]string) (*codex
 }
 
 type params = map[string]any
+
+type codexRefusal string
+
+func (e codexRefusal) Error() string { return string(e) }
 
 func (p *codexProcess) call(ctx context.Context, method string, args params, result any) error {
 	p.mu.Lock()
@@ -83,7 +95,7 @@ func (p *codexProcess) call(ctx context.Context, method string, args params, res
 			return p.readErr
 		}
 		if frame.Error != nil {
-			return fmt.Errorf("%s: %s", method, frame.Error.Message)
+			return fmt.Errorf("%s: %w", method, codexRefusal(frame.Error.Message))
 		}
 		return json.Unmarshal(frame.Result, result)
 	}
@@ -127,17 +139,10 @@ func (p *codexProcess) Send(input Input) error {
 		p.mu.Unlock()
 		return errors.New("cannot send this input to the current session")
 	}
-	if len(input.Images) > 0 && !p.images {
+	parts, err := p.parts(input)
+	if err != nil {
 		p.mu.Unlock()
-		return errors.New("model does not accept images")
-	}
-	var parts []params
-	if input.Context != "" {
-		parts = append(parts, params{"type": "text", "text": input.Context})
-	}
-	parts = append(parts, params{"type": "text", "text": input.Message})
-	for _, path := range input.Images {
-		parts = append(parts, params{"type": "localImage", "path": path})
+		return err
 	}
 	p.sent = true
 	args := params{"threadId": p.session.ID, "input": parts, "model": p.actual.Model}
@@ -148,6 +153,41 @@ func (p *codexProcess) Send(input Input) error {
 	return p.write(params{"method": "turn/start", "id": "send", "params": args})
 }
 
+func (p *codexProcess) parts(input Input) ([]params, error) {
+	if len(input.Images) > 0 && !p.images {
+		return nil, errors.New("model does not accept images")
+	}
+	var parts []params
+	if input.Context != "" {
+		parts = append(parts, params{"type": "text", "text": input.Context})
+	}
+	parts = append(parts, params{"type": "text", "text": input.Message})
+	for _, path := range input.Images {
+		parts = append(parts, params{"type": "localImage", "path": path})
+	}
+	return parts, nil
+}
+
+// Add steers the running turn. Codex records the message before its next model request.
+func (p *codexProcess) Add(ctx context.Context, id string, input Input) error {
+	p.mu.Lock()
+	parts, err := p.parts(input)
+	if err != nil || p.turn == "" || p.finished || p.stop != nil {
+		p.mu.Unlock()
+		return errors.Join(ErrNotTaken, err)
+	}
+	p.added[id] = true
+	args := params{"threadId": p.session.ID, "expectedTurnId": p.turn, "clientUserMessageId": id, "input": parts}
+	p.mu.Unlock()
+	err = p.call(ctx, "turn/steer", args, &struct{}{})
+	if errors.As(err, new(codexRefusal)) {
+		err = fmt.Errorf("%w: %w", ErrNotTaken, err)
+	}
+	return err
+}
+
 func (p *codexProcess) Interrupt(turn string) error {
-	return p.interrupt("Codex", turn, params{"method": "turn/interrupt", "id": "stop", "params": params{"threadId": p.session.ID, "turnId": turn}})
+	return p.interrupt("Codex", turn, func() []any {
+		return []any{params{"method": "turn/interrupt", "id": "stop", "params": params{"threadId": p.session.ID, "turnId": turn}}}
+	})
 }

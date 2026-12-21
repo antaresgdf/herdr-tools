@@ -55,7 +55,7 @@ func (r Run) Intent(g Gate) Decision {
 		return r.do()
 	}
 	check := r
-	check.Status = "queued"
+	check.Status, g.Reserved = "queued", true
 	d := check.Admit(g)
 	if d.Status == "skipped" || d.Status == "error" {
 		d.Phase = "final"

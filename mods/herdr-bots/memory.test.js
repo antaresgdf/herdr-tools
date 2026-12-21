@@ -154,7 +154,7 @@ test("history loads on demand, follows canUndo and shows each file from its own 
 test("history distinguishes an empty list, a read error and retained or expired runs", async () => {
   let response = ok([]);
   const completed = { id: edit.run, endedAt: new Date().toISOString() };
-  setup(a => a[0] === "history" ? response : a[0] === "chats" ? ok({ runs: [completed] }) : null);
+  setup(a => a[0] === "history" ? response : a[0] === "chats" ? ok({ conversations: [], runs: [completed] }) : null);
   const d = await dialog();
   assert.match(await click(d, "history"), /No results/);
   await click(d, "history");
@@ -942,7 +942,7 @@ test("G.13 the list pages concurrent waits and opens the selected journal", asyn
 test("G.18 an old retired rule, its expanded history and journal track a later reset and completion", async () => {
   const r = { ...interrupted, precheck: { command: "git status", code: 0, output: "changed files" } };
   const rows = [{ ...deferred, precheck: { command: "git status" } }, r];
-  setup(([cmd, sub]) => cmd === "chats" ? ok(sub === "show" ? { run: r, journal: [] } : { runs: rows, sessions: [] })
+  setup(([cmd, sub]) => cmd === "chats" ? ok(sub === "show" ? { run: r, journal: [] } : { conversations: [], runs: rows, sessions: [] })
     : sub === "list" ? ok([]) : sub === "runs" ? ok(rows) : null);
   const d = await dialog("automations");
   assert.match(draw(d), /Automation removed/);
@@ -1538,7 +1538,7 @@ test("a deleted Inbox filter shows all bots and enables acknowledgement", async 
 
 test("Chats shows the empty check count and opens the last run", async () => {
   const last = { ...fixture("chats").runs[1], status: "skipped", reason: "precheck", count: 43200 };
-  setup(a => a[0] === "chats" ? ok({ sessions: [], runs: [last] }) : null);
+  setup(a => a[0] === "chats" ? ok({ conversations: [], sessions: [], runs: [last] }) : null);
   fake.shared["bots.view"] = { page: "chats", bot: bot.id };
   const p = new Panel();
   draw(p);
@@ -1548,9 +1548,27 @@ test("Chats shows the empty check count and opens the last run", async () => {
   assert.equal(p.path.run, last.id);
 });
 
+test("Chats lists every conversation with its state, opens one and starts a new one", async () => {
+  const calls = setup(a => a[0] === "chats" ? ok(a[1] === "new" ? { bot: bot.id, conversation: "c3" } : fixture("chats")) : null);
+  const [home, side] = feed.status.bots[0].chats;
+  Object.assign(side, { state: "running" });
+  fake.shared["bots.view"] = { page: "home", bot: bot.id };
+  const p = new Panel();
+  assert.match(draw(p), /Chats\n2/);
+  fake.shared["bots.view"] = { page: "chats", bot: bot.id };
+  draw(p);
+  await flush();
+  assert.match(draw(p), new RegExp(`Home Chat\n[\\s\\S]*${side.title}\nWorking\nClaude Code`));
+  await click(p, "conversation-" + side.id);
+  assert.equal(fake.shared["bots.tab"], bot.id + "/" + side.id);
+  await click(p, "new-chat");
+  assert.equal(fake.shared["bots.tab"], bot.id + "/c3");
+  assert.ok(home.main);
+});
+
 test("Chats explains the latest rate limit in a group", async () => {
   const run = { ...fixture("chats").runs[1], status: "skipped", reason: "rate", limitNote: "60s", count: 2 };
-  setup(a => a[0] === "chats" ? ok({ sessions: [], runs: [run] }) : null);
+  setup(a => a[0] === "chats" ? ok({ conversations: [], sessions: [], runs: [run] }) : null);
   fake.shared["bots.view"] = { page: "chats", bot: bot.id };
   const p = new Panel();
   draw(p);
@@ -1560,7 +1578,7 @@ test("Chats explains the latest rate limit in a group", async () => {
 
 for (const section of ["automations", "chats"]) test(section + " refreshes after an idle tick", async () => {
   const r = fixture("chats").runs[1], runs = [r];
-  setup(a => a[0] === "chats" ? ok({ sessions: [], runs }) : null);
+  setup(a => a[0] === "chats" ? ok({ conversations: [], sessions: [], runs }) : null);
   feed.status.bots[0].waiting = [];
   fake.shared["bots.view"] = { page: "chats", bot: bot.id };
   const view = section === "chats" ? new Panel() : await dialog(section);
@@ -1577,7 +1595,7 @@ for (const section of ["automations", "chats"]) test(section + " refreshes after
 test("a finished run with a live terminal opens its journal in Chats, rules and items", async t => {
   const r = { ...fixture("chats").runs[1], createdAt: new Date().toISOString(), endedAt: new Date().toISOString() };
   const item = { ...fixture("item-show"), links: [{ kind: "run", ref: r.id }] };
-  setup(([cmd, sub]) => cmd === "chats" ? ok({ sessions: [], runs: [r] })
+  setup(([cmd, sub]) => cmd === "chats" ? ok({ conversations: [], sessions: [], runs: [r] })
     : cmd === "item" ? ok(item) : sub === "runs" ? ok([r]) : null);
   const b = feed.status.bots[0];
   b.running = b.active = [{ terminal: r.terminal, run: r, status: "idle" }];
@@ -1624,7 +1642,7 @@ test("retained runs older than 30 days open in Chats, Inbox and Activity with th
   const { run } = fixture("chats-show"), item = fixture("item-show"), result = fixture("inbox-show");
   result.at = run.endedAt = new Date(Date.now() - 31 * 86400000).toISOString();
   item.events = [{ at: run.endedAt, by: "bot", kind: "comment", run: run.id, files: ["/files/standup.md"] }];
-  setup(([cmd, sub]) => ok(cmd === "chats" ? sub === "show" ? { run } : { runs: [run], sessions: [] }
+  setup(([cmd, sub]) => ok(cmd === "chats" ? sub === "show" ? { run } : { conversations: [], runs: [run], sessions: [] }
     : cmd === "item" ? item : cmd === "inbox" ? result : []));
   for (const read of [true, false]) {
     feed.status.inbox.items[0].read = result.read = read;
@@ -1646,7 +1664,7 @@ test("a purged run disables its result files and leaves the owner's attachments 
   const item = fixture("item-show"), r = fixture("chats").runs[1];
   item.events = ["bot", "owner"].map(by => ({ by, at: r.endedAt, kind: "comment", run: r.id, text: "Report",
     files: [by === "owner" ? "/work/report.txt" : "/home/state/runs/" + r.id + "/files/1/report.txt"] }));
-  setup(a => a[0] === "item" ? ok(item) : a[0] === "chats" ? ok({ sessions: [], runs: [] }) : null);
+  setup(a => a[0] === "item" ? ok(item) : a[0] === "chats" ? ok({ conversations: [], sessions: [], runs: [] }) : null);
   fake.shared["bots.view"] = { page: "item", bot: bot.id, n: item.n };
   const p = new Panel();
   draw(p);
@@ -2199,7 +2217,7 @@ test("an empty list offers templates, a new automation is created with every cho
   t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-15T12:00:00") });
   let added;
   const calls = setup(a => next(a) ?? (a[1] === "add" ? ok(added = { ...rules[0], id: "a_new", name: "New" }) : a[1] === "list" ? ok(added ? [added] : []) : a[1] === "show" ? ok(added)
-    : a[0] === "chats" ? ok({ sessions: [], runs: [] }) : a[1] === "runs" ? ok([]) : null));
+    : a[0] === "chats" ? ok({ conversations: [], sessions: [], runs: [] }) : a[1] === "runs" ? ok([]) : null));
   const d = await dialog("automations");
   let text = await press(d, "template-1");
   const e = d.editor;

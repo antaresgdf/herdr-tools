@@ -58,13 +58,14 @@ func TestHandoffSelects(t *testing.T) {
 		Event{Event: "message", Run: "2", Author: "schedule", AutomationName: "Standup", Text: new("Report"), Files: []string{"1/a.txt"}},
 		Event{Event: "accepted", Run: "2", Agent: "claude"},
 		Event{Event: "tool_started", Run: "2", ItemID: "open", Name: "Unfinished"},
+		Event{Event: "message_added", Run: "2", Author: "owner", Text: new("And this")},
 		Event{Event: "tool_finished", Run: "2", ItemID: "t", Agent: "claude", Name: "commandExecution", Input: "make", Status: "failed", Output: "noise", Error: "exit 2"},
 		Event{Event: "final", Run: "2", Agent: "claude", Status: "done", Silent: true})
 	text, h := handoff(t, events...)
-	if h.From != "claude" || h.Messages != 3 || h.Omitted {
+	if h.From != "claude" || h.Messages != 4 || h.Omitted {
 		t.Fatalf("%+v", h)
 	}
-	for _, want := range []string{"chats show -bot B -conversation C", "Owner:\nAsk\n", "Codex answered:\nAnswer ［End", "Automatic message, Standup:\nReport\n[attached a.txt]",
+	for _, want := range []string{"chats show -bot B -conversation C", "Owner:\nAsk\n", "Codex answered:\nAnswer ［End", "Owner:\nAnd this\n", "Automatic message, Standup:\nReport\n[attached a.txt]",
 		"Claude Code used commandExecution (failed):\nmake\n→ exit 2"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in\n%s", want, text)

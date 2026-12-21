@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { newTaskDialog, openTaskDialog, reposDialog, spaceDialog, wsPlace } from "./dialogs.js";
+import { loginDialog, newTaskDialog, openTaskDialog, reposDialog, spaceDialog, wsPlace } from "./dialogs.js";
 
 test("wsPlace reads a space's project from the sidebar's ws.spaces", () => {
   const spaces = {
@@ -23,7 +23,8 @@ test("dialog specs open ws-git views with their machine", () => {
   assert.deepEqual(newTaskDialog({ dir: "/w/P", machine: "mini" }).props, { view: "task", dir: "/w/P", machine: "mini" });
   assert.deepEqual(openTaskDialog({ dir: "/w/P" }).props, { view: "up", dir: "/w/P", machine: null });
   assert.deepEqual(openTaskDialog({ dir: "/w/P", remove: "T-1" }).props, { view: "up", dir: "/w/P", machine: null, remove: "T-1" });
-  for (const spec of [spaceDialog({ dir: "/" }), newTaskDialog({ dir: "/" }), openTaskDialog({ dir: "/" }), reposDialog({ root: "/" })]) {
+  assert.deepEqual(loginDialog({ machine: "mini" }).props, { view: "login", machine: "mini" });
+  for (const spec of [loginDialog({ machine: "mini" }), spaceDialog({ dir: "/" }), newTaskDialog({ dir: "/" }), openTaskDialog({ dir: "/" }), reposDialog({ root: "/" })]) {
     assert.equal(spec.mod, "ws-git");
     assert.equal(spec.kind, "dialog");
     assert.equal(spec.height, undefined);

@@ -109,7 +109,8 @@ type watch struct {
 	waited bool
 }
 
-const accepted = "debug1: Server accepts key: "
+// Accepted begins the line of ssh -v that names a key the server accepted.
+const Accepted = "debug1: Server accepts key: "
 
 func (w *watch) Write(p []byte) (int, error) {
 	w.mu.Lock()
@@ -135,7 +136,7 @@ func (w *watch) take(line []byte) error {
 		w.timer = nil
 	}
 	text := strings.TrimRight(string(line), "\r\n")
-	if key, ok := strings.CutPrefix(text, accepted); ok {
+	if key, ok := strings.CutPrefix(text, Accepted); ok {
 		w.key, _, _ = strings.Cut(key, " ")
 		var t *time.Timer
 		t = time.AfterFunc(w.limit, func() {
@@ -148,7 +149,7 @@ func (w *watch) take(line []byte) error {
 		})
 		w.timer = t
 	}
-	if verbose(text) {
+	if Verbose(text) {
 		return nil
 	}
 	_, err := w.out.Write(line)
@@ -170,8 +171,8 @@ func (w *watch) end() (key string, waited bool) {
 	return w.key, w.waited
 }
 
-// verbose says whether ssh prints line only with -v.
-func verbose(line string) bool {
+// Verbose says whether ssh prints line only with -v.
+func Verbose(line string) bool {
 	for _, p := range []string{"debug1: ", "debug2: ", "debug3: ", "OpenSSH_", "Authenticated to ", "Transferred: sent ", "Bytes per second: sent "} {
 		if strings.HasPrefix(line, p) {
 			return true

@@ -74,8 +74,6 @@ func (s Spec) FetchModels(ctx context.Context, dir string) ModelReport {
 	if s.listModels == nil {
 		return ModelReport{Agent: s.Key, Models: []Model{}}
 	}
-	cmd := loginShell(ctx, s.probeArgs(s.modelArgs))
-	cmd.Dir = dir
 	var log modelLog
 	fail := func(code, message string) ModelReport {
 		if detail := strings.TrimSpace(string(log)); detail != "" {
@@ -83,28 +81,16 @@ func (s Spec) FetchModels(ctx context.Context, dir string) ModelReport {
 		}
 		return ModelReport{Agent: s.Key, Models: []Model{}, Code: code, Error: s.Name + ": " + message}
 	}
-	in, err := cmd.StdinPipe()
-	if err != nil {
+	var models []Model
+	var stream *modelStream
+	err, exit, full := s.talk(ctx, dir, &log, func(s2 *modelStream) (err error) {
+		stream = s2
+		models, err = s.listModels(s2)
+		return err
+	})
+	if stream == nil {
 		return fail("agent_error", err.Error())
 	}
-	out, w := io.Pipe()
-	cmd.Stdout, cmd.Stderr = w, &log
-	done := make(chan error, 1)
-	go func() {
-		done <- RunGroup(ctx, cmd)
-		w.Close()
-	}()
-
-	const limit = 4 << 20
-	r := &io.LimitedReader{R: out, N: limit}
-	scan := bufio.NewScanner(r)
-	scan.Buffer(nil, limit)
-	stream := &modelStream{Encoder: json.NewEncoder(in), Scanner: scan, dir: dir}
-	models, err := s.listModels(stream)
-	// Let the agent finish any sign-in updates before it exits.
-	in.Close()
-	io.Copy(io.Discard, out)
-	exit := <-done
 	var ee *exec.ExitError
 	switch {
 	case err == nil && stream.settingsErr != nil && !errors.Is(ctx.Err(), context.Canceled):
@@ -115,7 +101,7 @@ func (s Spec) FetchModels(ctx context.Context, dir string) ModelReport {
 		return fail("agent_error", ctx.Err().Error())
 	case errors.As(exit, &ee) && ee.ExitCode() == 127:
 		return fail("not_installed", s.Program+" is not installed or not on PATH")
-	case r.N == 0:
+	case full:
 		return fail("format", "model list exceeds 4 MiB")
 	case err != nil || exit != nil:
 		message := cmp.Or(err, exit).Error()
@@ -147,6 +133,64 @@ func (s Spec) FetchModels(ctx context.Context, dir string) ModelReport {
 	return ModelReport{Agent: s.Key, Models: models, AgentDefault: stream.current}
 }
 
+// talk runs the agent's protocol on its stdin and stdout until fn is done. It
+// returns fn's error, how the agent exited, and whether it printed too much.
+func (s Spec) talk(ctx context.Context, dir string, log io.Writer, fn func(*modelStream) error) (err, exit error, full bool) {
+	cmd := loginShell(ctx, s.probeArgs(s.modelArgs))
+	cmd.Dir = dir
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		return err, nil, false
+	}
+	out, w := io.Pipe()
+	cmd.Stdout, cmd.Stderr = w, log
+	done := make(chan error, 1)
+	go func() {
+		done <- RunGroup(ctx, cmd)
+		w.Close()
+	}()
+	const limit = 4 << 20
+	r := &io.LimitedReader{R: out, N: limit}
+	scan := bufio.NewScanner(r)
+	scan.Buffer(nil, limit)
+	err = fn(&modelStream{Encoder: json.NewEncoder(in), Scanner: scan, dir: dir})
+	// Let the agent finish any sign-in updates before it exits.
+	in.Close()
+	io.Copy(io.Discard, out)
+	return err, <-done, r.N == 0
+}
+
+// ErrNotInstalled says the agent's program is not on the login shell's PATH.
+var ErrNotInstalled = errors.New("not installed")
+
+// CodexServer starts Codex's app-server and gives fn a way to call it.
+func CodexServer(ctx context.Context, dir string, fn func(call func(method string, params, result any) error) error) error {
+	s, _ := Lookup("codex")
+	var log modelLog
+	err, exit, full := s.talk(ctx, dir, &log, func(s *modelStream) error {
+		if err := s.codexInit(); err != nil {
+			return err
+		}
+		id := 0
+		return fn(func(method string, params, result any) error {
+			id++
+			return s.codexCall(id, method, params, result)
+		})
+	})
+	var ee *exec.ExitError
+	switch {
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case errors.As(exit, &ee) && ee.ExitCode() == 127:
+		return fmt.Errorf("%s: %w", s.Program, ErrNotInstalled)
+	case full:
+		return errors.New("codex app-server printed more than 4 MiB")
+	case err != nil && exit != nil && len(log) > 0:
+		return fmt.Errorf("codex app-server: %w: %s", err, strings.TrimSpace(string(log)))
+	}
+	return err
+}
+
 func (s modelStream) read(v any) error {
 	for s.Scan() {
 		line := bytes.TrimSpace(s.Bytes())
@@ -158,12 +202,16 @@ func (s modelStream) read(v any) error {
 	return cmp.Or(s.Err(), errors.New("agent exited before replying"))
 }
 
-func codexModels(s *modelStream) ([]Model, error) {
+func (s *modelStream) codexInit() error {
 	client := map[string]string{"name": "herdr_tools", "title": "Herdr Tools", "version": "1"}
 	if err := s.codexCall(0, "initialize", map[string]any{"clientInfo": client}, &struct{}{}); err != nil {
-		return nil, err
+		return err
 	}
-	if err := s.Encode(map[string]any{"method": "initialized", "params": struct{}{}}); err != nil {
+	return s.Encode(map[string]any{"method": "initialized", "params": struct{}{}})
+}
+
+func codexModels(s *modelStream) ([]Model, error) {
+	if err := s.codexInit(); err != nil {
 		return nil, err
 	}
 	models, next, err := listCodexModels(func(id int, args map[string]any, result any) error {

@@ -104,7 +104,7 @@ func (c Conversation) Handoff(b bot.Bot, run string, warn func(error)) (string, 
 		case "accepted":
 			h.From = e.Agent
 			continue
-		case "message":
+		case "message", "message_added":
 			if e.Kind == "start" || e.Text == nil {
 				continue
 			}
