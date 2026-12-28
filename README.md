@@ -89,8 +89,8 @@ The `herdr-agents` mod configures agents and shows what they cost.
   OpenCode Go and GLM Coding Plan in OpenCode) under the agent list, with the time each window resets.
 - **Agent activity:** agents now, time per status today, tokens and estimated cost for 7, 30 and 90 days
   by day, model and project.
-- **Sessions:** conversations with Claude Code and Codex on every machine. Show an open one, continue a closed
-  one in its folder, or open a copy when a terminal may have it already.
+- **Sessions** lists local project chats and terminal sessions with Claude Code and Codex on connected machines.
+  Return to a chat with its history, or continue a terminal session in its folder.
 
 You see how much of the plan is left before you start one more agent. Details: [docs/agents.md](docs/agents.md).
 

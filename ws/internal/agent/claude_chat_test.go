@@ -71,6 +71,10 @@ func claudeTurnEvents(t *testing.T, mode string, act func(Process, ChatEvent)) (
 			if !ok {
 				return p, events
 			}
+			events = append(events, e)
+			if act != nil {
+				act(p, e)
+			}
 			if e.Kind == Opened {
 				if err := p.Send(in); err != nil {
 					t.Fatal(err)
@@ -78,10 +82,6 @@ func claudeTurnEvents(t *testing.T, mode string, act func(Process, ChatEvent)) (
 				if p.Send(in) == nil {
 					t.Fatal("sent twice")
 				}
-			}
-			events = append(events, e)
-			if act != nil {
-				act(p, e)
 			}
 		case <-deadline:
 			t.Fatalf("no end of turn: %+v", events)
@@ -220,6 +220,9 @@ func TestClaudeAdd(t *testing.T) {
 			p, events := claudeTurnEvents(t, mode, func(p Process, e ChatEvent) {
 				switch {
 				case e.Kind == Opened:
+					if p.(*claudeProcess).sent {
+						t.Fatal("handled Opened after Send")
+					}
 					if err := p.Add(t.Context(), "id", more); !errors.Is(err, ErrNotTaken) {
 						t.Error("added before the turn", err)
 					}

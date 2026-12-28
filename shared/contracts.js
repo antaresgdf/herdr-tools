@@ -41,6 +41,9 @@ export const KEYS = Object.freeze({
   botsSpace: "bots.space", // space focus before entering the bot area
   // Chats in the tabs of spaces: {pane: {conversation, agent, status}}.
   botsProjects: "bots.projects",
+  botsActivity: "bots.activity", // working, blocked or pinned project chats
+  botsPins: "bots.pins", // pinned project conversation IDs
+  agentOrder: "agents.order", // sidebar order, including project chats
   botsNext: "bots.next", // steps waiting for the editor's approval
   // The sidebar records each space's ws project: {spaceId: {project, task, group}}.
   wsSpaces: "ws.spaces",

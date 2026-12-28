@@ -55,6 +55,13 @@ It is a copy of the shipped `sheet-side` (`mod.clone`, Herdr 0.1.21) with projec
 - The pencil on a project header (and on the ghost row) opens the Repositories dialog. Next to it, `⚠ N` is the
   number of `ws check` findings. The check runs when the project appears, after a dialog changes the project
   (shared `ws.compose.at`) and once a minute while the window is in front.
+- **Agents** includes local [project chats](bots.md#chat-in-a-project-folder) in both sidebar widths.
+  A chat stays on the list while its tab is open or the agent is working or waiting for you.
+  Hover over the row in the expanded sidebar and click the pin to keep it in **Pinned** on this computer.
+  The pin survives a restart. A closed, inactive chat shows **Closed** until you reopen it or click **Unpin**.
+- In `herdr-ws`, **⌘]** and **⌘[** move forward and back through chats and terminal agents in sidebar order,
+  wrapping at either end. Selecting a closed chat reopens the conversation. Herdr's built-in
+  `agent.next`, `agent.prev` and `agent.select` commands still address terminals.
 - The gear in the Agents header opens Agents settings of the [`herdr-agents`](agents.md) mod. Under the agent
   list the layout puts its Usage block (`agent-usage`): plan limits and the agents' activity record.
 - The menu of a project space: "Repositories…", "New task…", "Open task…", and in a task also "Remove task…"

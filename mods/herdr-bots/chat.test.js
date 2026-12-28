@@ -5,7 +5,7 @@ import { registerHooks } from "node:module";
 import "../../tools/fakes/hooks.mjs";
 import { fake } from "../../tools/fakes/herdr.mjs";
 import { tabId, notices, parseStatus, updated } from "./state.js";
-import { decode, readPage, transcript } from "./transcript.js";
+import { decode, readPage, stepTitle, transcript } from "./transcript.js";
 
 const modules = {
   herdr: `export const hc = () => {}, terminals = () => [], window = () => ({ visible:f.visible, platform:"macos" }),
@@ -122,7 +122,7 @@ test("reply files open and reveal their own run paths, removed files have no act
   fake.clicks.get("reveal-" + path)({}, cx);
   await flush();
   assert.deepEqual(calls, [["open", path], ["open", "-R", path]]);
-  c.events[0].filesUnavailable = true;
+  c.events = [{ ...c.events[0], filesUnavailable: true }];
   assert.ok(draw(c).some(t => t.includes("report.pdf") && t.includes("removed")));
   assert.ok(!fake.clicks.has(path) && !fake.clicks.has("reveal-" + path));
 });
@@ -158,7 +158,7 @@ test("history previews open their original attachments and release only temporar
   fake.clicks.get("reveal-" + paths[3])({}, cx);
   await flush();
   assert.deepEqual(calls.slice(-2), [["open", paths[1]], ["open", "-R", paths[3]]]);
-  c.events[0].filesUnavailable = true;
+  c.events = [{ ...c.events[0], filesUnavailable: true }, ...c.events.slice(1)];
   assert.ok(draw(c).includes("shot.PNG · File removed"));
   assert.deepEqual(fake.images, previews.slice(2));
   await chat.close();
@@ -336,7 +336,8 @@ test("text, live tail, final, interrupted attempt and pending messages reconcile
     { ...event, event: "text", text: "🌿", itemId: "a" }];
   const live = { ...snap, tail: { itemId: "a", offset: 4, text: "hello" } };
   const pending = new Map([["m", event], ["n", { messageId: "n", text: "next" }]]);
-  const rows = () => transcript(events, live, pending), shown = () => rows().filter(r => r.event !== "turn").map(r => r.text);
+  const history = transcript(events);
+  const rows = () => history.read(live, pending), shown = () => rows().filter(r => r.event !== "turn").map(r => r.text);
   assert.deepEqual(shown(), ["Hi", "next"]);
   assert.deepEqual(work(rows()), [["🌿hello"]]);
   events.push({ ...event, event: "text", ...live.tail });
@@ -348,7 +349,7 @@ test("text, live tail, final, interrupted attempt and pending messages reconcile
     { ...event, event: "final", attempt: 2, status: "error", reconcile: true, partial: true });
   assert.deepEqual(shown().slice(1, 3), ["Done", "Part"]);
   assert.match(shown()[3], /Check completed actions before continuing/);
-  assert.equal(transcript([], { ...snap, queue: [{ messageId: "n" }] }, pending).some(r => r.messageId === "n"), false, "a queued message is listed above the composer");
+  assert.equal(transcript([]).read({ ...snap, queue: [{ messageId: "n" }] }, pending).some(r => r.messageId === "n"), false, "a queued message is listed above the composer");
 });
 
 test("2,000 tool events make one line with its failures", () => {
@@ -357,23 +358,73 @@ test("2,000 tool events make one line with its failures", () => {
     events.push({ event: "tool_started", itemId: i, kind: "command", input: "npm test" });
     events.push({ event: "tool_finished", itemId: i, status: i === 900 ? "error" : "done" });
   }
-  const [turn] = transcript(events, { ...snap, run: "other" }, new Map());
+  const [turn] = transcript(events).read({ ...snap, run: "other" }, new Map());
   assert.equal(turn.details.length, 1);
   assert.equal(summary(turn.details[0].steps), "Ran 1000 commands");
   assert.equal(turn.details[0].steps.filter(s => s.failed).length, 1);
-  assert.equal(turn.details[0].steps[900].title, "Failed npm test");
-  const [other] = transcript([{ event: "tool_finished", name: "fileChange", status: "interrupted", files: ["file.js"] }], { ...snap, run: "other" }, new Map());
+  assert.equal(stepTitle(turn.details[0].steps[900]), "Failed npm test");
+  const [other] = transcript([{ event: "tool_finished", name: "fileChange", status: "interrupted", files: ["file.js"] }]).read({ ...snap, run: "other" }, new Map());
   assert.equal(summary(other.details[0].steps), "Interrupted file.js");
+});
+
+test("redraws, live text and new commands never replay a long journal", () => {
+  const { c } = setup();
+  const tool = { run: "R", attempt: 1, name: "commandExecution" };
+  const input = "/bin/zsh -lc 'echo first\n" + "x".repeat(4096) + "'";
+  let reads = 0;
+  for (let i = 0; i < 240; i++) {
+    c.events.push({ ...tool, event: "tool_started", itemId: i, get input() { reads++; return input; } },
+      { ...tool, event: "tool_finished", itemId: i, status: "done" });
+  }
+  assert.ok(draw(c).includes("Ran 240 commands"));
+  const rows = c.rows(), before = reads;
+  assert.ok(before > 0);
+  const { steps } = rows[0].details[0];
+  assert.ok(steps.every(s => s.title === undefined));
+  let checks = 0;
+  Object.defineProperty(steps[1], "failed", { get() { checks++; return false; } });
+  draw(c);
+  assert.equal(c.rows(), rows);
+  assert.equal(checks, 0, "the clock does not recount failures");
+  c.snapshot = { ...snap, tail: { itemId: "t", text: "Busy" } };
+  assert.ok(draw(c).includes("Busy"));
+  c.pending.set("m", { messageId: "m", text: "Next", files: [] });
+  assert.ok(draw(c).includes("Next"));
+  c.pending.clear();
+  c.events.push({ ...tool, event: "tool_started", itemId: 240, input });
+  assert.ok(draw(c).includes("Running 241 commands"));
+  assert.ok(!fake.text.includes("Next"));
+  c.events.push({ ...tool, event: "tool_finished", itemId: 240, status: "error" });
+  assert.ok(draw(c).includes("Ran 241 commands · 1 failed"));
+  assert.equal(reads, before);
+});
+
+test("temporary tools and UTF-8 tails never overwrite the journal", () => {
+  const { c } = setup(), e = { run: "R", attempt: 1 };
+  const tool = { ...e, event: "tool_started", itemId: "t", name: "commandExecution", input: "make", pos: "1" };
+  c.events = [tool, { ...e, event: "text", itemId: "a", text: "я🙂", pos: "2" }];
+  c.snapshot = { ...snap, tools: [{ ...tool, input: "make test" }, { ...tool, itemId: "u", input: "ls" }],
+    tail: { itemId: "a", offset: 2, text: "!" } };
+  assert.deepEqual(work(c.rows()), [["Running make test", "я!", "Running ls"]]);
+  c.snapshot = snap;
+  assert.deepEqual(work(c.rows()), [["Running make", "я🙂"]]);
+  c.events.push({ ...e, event: "tool_finished", itemId: "t", status: "done" });
+  c.snapshot = { ...snap, tools: [tool], tail: { itemId: "a", offset: 6, text: " done" } };
+  assert.deepEqual(work(c.rows()), [["Ran make", "я🙂 done"]]);
+  c.events.push({ ...e, event: "final", status: "done", text: "Done" });
+  assert.deepEqual(work(c.rows()), [["Ran make"]]);
+  assert.ok(!c.rows()[0].live);
 });
 
 test("a run of steps reads as a sentence in the order of work", () => {
   const steps = [["Read", "a"], ["commandExecution", "make"], ["fileChange", "", ["a", "b"]], ["Read", "b"], ["fileChange", "", ["a"]], ["mcp__lab__ask", ""]]
     .map(([name, input, files], i) => ({ event: "tool_finished", itemId: i, name, input, files, run: "Q" }));
-  const line = () => summary(transcript(steps, snap, new Map())[0].details[0].steps);
+  const history = transcript(steps);
+  const line = () => summary(history.read(snap, new Map())[0].details[0].steps);
   assert.equal(line(), "Read 2 files, ran 1 command, edited 2 files, and used 1 tool");
   steps.push({ event: "tool_started", itemId: 9, name: "Grep", input: "x", run: "Q" });
   assert.match(line(), /^Reading 2 files, .* and searching 1 time$/);
-  assert.equal(summary(transcript([{ event: "tool_started", name: "mcp__lab__ask", run: "Q" }], snap, new Map())[0].details[0].steps), "Using mcp__lab__ask");
+  assert.equal(summary(transcript([{ event: "tool_started", name: "mcp__lab__ask", run: "Q" }]).read(snap, new Map())[0].details[0].steps), "Using mcp__lab__ask");
 });
 
 test("the turn folds its work, keeps the answer, decisions and errors, and times itself", () => {
@@ -398,7 +449,7 @@ test("the turn folds its work, keeps the answer, decisions and errors, and times
   fake.clicks.get("copy-B/A/9")({}, cx);
   assert.equal(fake.copied, "All good");
   const two = [{ question: "Color?" }, { question: "Key?", secret: true }], answered = [{ answers: ["Blue", "Red"] }, { secret: true }];
-  const notes = last => transcript([{ ...e, event: "question", questionId: "z", fields: two }, { ...e, ...last, questionId: "z" }], { run: "other" }, new Map()).filter(r => r.event === "note").map(r => r.text);
+  const notes = last => transcript([{ ...e, event: "question", questionId: "z", fields: two }, { ...e, ...last, questionId: "z" }]).read({ run: "other" }, new Map()).filter(r => r.event === "note").map(r => r.text);
   assert.deepEqual(notes({ event: "question_answered", fields: answered }), ["Color? · Blue, Red\nKey? · ••••"]);
   assert.deepEqual(notes({ event: "question_closed" }), ["Color? · Closed\nKey? · Closed"]);
   assert.equal(turnTitle({ at: at(0), endedAt: at(5), status: "canceled" }), "Interrupted after 5s");
@@ -655,7 +706,7 @@ test("private answers never enter argv or the transcript and are removed on refu
   assert.deepEqual(calls.slice(-2), [["rm", "-f", "/private/dir/answers"], ["rmdir", "/private/dir"]]);
   assert.equal(c.question.sent, false);
   const rows = transcript([{ ...q, event: "question" }, { ...q, event: "question_answered" },
-    { ...q, event: "question_closed" }], snap, new Map());
+    { ...q, event: "question_closed" }]).read(snap, new Map());
   assert.deepEqual(rows.filter(r => r.event === "note").map(r => r.text), ["Question · ••••"]);
 });
 
@@ -1074,7 +1125,7 @@ test("a queued message joins the running turn", async () => {
   const e = { run: "R", attempt: 1 }, text = { ...e, event: "text", itemId: "t", text: "Working" };
   const rows = transcript([{ ...e, event: "message", messageId: "m", author: "owner", text: "Go" }, text,
     { ...e, event: "message_added", messageId: "a", added: "Q", author: "owner", text: "A", files: ["a.png"] },
-    { ...e, event: "final", status: "done", text: "Done" }], { run: "other" }, new Map([["a", { messageId: "a", text: "A" }]]));
+    { ...e, event: "final", status: "done", text: "Done" }]).read({ run: "other" }, new Map([["a", { messageId: "a", text: "A" }]]));
   assert.deepEqual(rows.filter(r => r.event !== "turn").map(r => [r.event, r.run, r.text]), [["message", "R", "Go"], ["message", "Q", "A"], ["final", "R", "Done"]]);
 });
 
@@ -1168,6 +1219,22 @@ test("a text prepared elsewhere waits in Home Chat after the draft", async () =>
   feed.status = null;
 });
 
+test("loading an earlier page joins split tools and keeps the first visible row as the anchor", async () => {
+  const { c } = setup(), e = { run: "R", attempt: 1, itemId: "t" };
+  c.events = [{ ...e, event: "tool_finished", pos: "2", status: "done", name: "commandExecution" }];
+  c.older = true;
+  c.first = "2";
+  c.page = async () => ({ events: [{ ...e, event: "message", pos: "0", author: "owner", text: "Start" },
+    { ...e, event: "tool_started", pos: "1", input: "make" }], first: "0", older: false });
+  assert.deepEqual(work(c.rows()), [["Ran command"]]);
+  c.earlier(cx);
+  await flush();
+  assert.equal(c.anchor.key, "turn/R/1");
+  assert.equal(c.rows()[0].text, "Start");
+  assert.deepEqual(work(c.rows()), [["Ran make"]]);
+  assert.equal(c.rows()[1].details[0].steps[0].pos, "1");
+});
+
 test("earlier messages load near the top and stop after a failure", async () => {
   let pages = 0;
   setup(() => { pages++; return { code: 1, stderr: JSON.stringify({ error: { message: "no page" } }) }; });
@@ -1211,8 +1278,21 @@ test("command title skips the shell and expansion shows the exact invocation", (
   assert.ok(!fake.text.includes(input));
   fake.clicks.get("B/A/turn/undefined/undefined/p")({}, cx);
   assert.ok(draw(c).includes(input));
-  c.events[0].input = "/bin/bash -c 'echo hi' && echo outside";
+  c.events = [{ ...c.events[0], input: "/bin/bash -c 'echo hi' && echo outside" }];
   assert.ok(draw(c).includes("Ran " + c.events[0].input));
+});
+
+test("command titles unquote shell escapes only inside a single shell argument", () => {
+  for (const escape of ["'\"'\"'", "'\\''"]) {
+    const input = "/bin/bash -lc 'echo " + escape + "hi" + escape + "\necho next'";
+    const [row] = transcript([{ event: "tool_finished", kind: "command", input }]).read({}, new Map());
+    const [step] = row.details[0].steps;
+    assert.equal(stepTitle(step), "Ran echo 'hi'");
+    assert.equal(step.input, input);
+  }
+  const input = "sh -c 'echo test' && echo 'other'";
+  const [row] = transcript([{ event: "tool_finished", kind: "command", input }]).read({}, new Map());
+  assert.equal(summary(row.details[0].steps), "Ran " + input);
 });
 
 test("empty Ready chat runs doctor once, replaces actionable results after Fix", async () => {

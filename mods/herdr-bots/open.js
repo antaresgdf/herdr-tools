@@ -1,9 +1,10 @@
-import { layout, openOverlay, panes, run, setShared, shared, spaces, terminals } from "herdr";
+import { layout, notify, openOverlay, run, setShared, shared, spaces, terminals } from "herdr";
 import { botView } from "./area.js";
 import { root } from "./cli.js";
 import { BLOCKS, KEYS, MODS } from "./contracts.js";
 import { navigate, onMain, spaceFocus } from "./navigation.js";
 import { chatTab } from "./project.js";
+import { focusProject, spaceForFolder } from "./project-agents.js";
 import { choose, KEYS as PANEL, matches, remove, tabId, terminalOwner } from "./state.js";
 
 export const botTabs = () => /** @type {any[]} */ (shared(KEYS.botsTabs) ?? []);
@@ -22,14 +23,22 @@ export function openChat(b, conversation) {
   openBot({ owner: b.id, title: b.name, conversation });
 }
 
+// tab.new returns before SpaceChat claims its pane. An unsuccessful request expires.
+export const openingProjects = new Map();
+
 /** @param {{ project: string, chats: { id: string, agent: string, title: string }[] }} b */
 export function openProject(b, conversation) {
-  const entries = /** @type {Record<string, any>} */ (shared(KEYS.botsProjects) ?? {});
-  const pane = panes().find(p => entries[p.pane]?.conversation === conversation);
-  const space = pane && spaces().find(s => s.tabs.some(t => t.id === pane.tab));
-  if (space) return onMain(["space.select", { id: space.id }], ["tab.select", { id: pane.tab }], ["pane.focus", { pane: pane.pane }]);
+  if (focusProject(conversation)) return;
+  const now = Date.now();
+  for (const [id, until] of openingProjects) if (until <= now) openingProjects.delete(id);
+  if (openingProjects.has(conversation)) return;
   const chat = b.chats.find(c => c.id === conversation);
-  if (chat) onMain(["tab.new", chatTab({ space: spaces().find(s => s.active)?.id, folder: b.project, agent: chat.agent, conversation, title: chat.title })]);
+  if (!chat) return;
+  const local = spaces().filter(s => !s.machine);
+  const space = spaceForFolder(local, b.project) ?? local.find(s => s.active) ?? local[0];
+  if (!space) return notify({ title: "Project chat", body: "Open a local space to continue this chat.", level: "info" });
+  openingProjects.set(conversation, now + 1000);
+  onMain(["tab.new", chatTab({ space: space.id, folder: b.project, agent: chat.agent, conversation, title: chat.title })]);
 }
 
 export function openFile(bot, title) {

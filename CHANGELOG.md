@@ -6,20 +6,32 @@ version without a section here, and the GitHub release takes its notes from that
 
 ## [Unreleased]
 
+## [0.11.2] - 2026-12-28
+
 ### Added
 
+- **Agents** and **Agent activity** show Claude Code and Codex project chats alongside terminals.
+  A chat stays visible after you close its tab while the agent works or needs an answer.
+  **Today** counts the conversation once, even if you reopen its tab.
+- **Sessions** lists local project chats and terminal sessions together. Select **Show** to return to an
+  open chat or **Continue** to reopen it with its history.
+- Pin a project chat in **Agents** to keep it within reach after its tab closes. In `herdr-ws`, ⌘] and ⌘[
+  move between chats and terminal agents in sidebar order.
 - Paste screenshots into bot and project chats with ⌘V on macOS or Ctrl+V on Linux. Preview and remove
   images before sending. Click a thumbnail in the chat history to open the full image.
   Linux needs `wl-clipboard` on Wayland or `xclip` on X11.
 
 ### Fixed
 
+- Long bot and project chats no longer flash “This view could not be re-rendered” when the timer ticks
+  or new output arrives.
 - Enter sends the draft in bot and project chats even when the text field handles Enter as a newline.
 - The Limits panel asks Claude Code to renew expired access without starting a chat. If that fails, it says to
   start the agent and tries again less often. A network failure does not make the wait for Claude longer. `*` marks
   the last reading for the same account.
 - Repos shows how many commits the current branch lacks from its upstream and from a separate base.
   History refreshes when Fetch finishes, even if you opened it during the fetch.
+- `herdr-app check` on `herdr-agents` finishes without leaving the settings dialog's two background tasks running.
 
 ## [0.11.0] - 2026-12-21
 
@@ -297,7 +309,8 @@ The first public release: herdr-tools as a Herdr gallery entry.
 - The code editor: files as Herdr tabs, search, Quick Open, language servers on demand.
 - Agents settings, plan limits of Claude Code and Codex, the agent activity dashboard.
 
-[Unreleased]: https://github.com/antaresgdf/herdr-tools/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/antaresgdf/herdr-tools/compare/v0.11.2...HEAD
+[0.11.2]: https://github.com/antaresgdf/herdr-tools/compare/a9479fa6dd841d3ec9c21cbf09405b35e8e70481...v0.11.2
 [0.11.0]: https://github.com/antaresgdf/herdr-tools/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/antaresgdf/herdr-tools/compare/v0.9.1...v0.10.0
 [0.9.1]: https://github.com/antaresgdf/herdr-tools/compare/v0.9.0...v0.9.1

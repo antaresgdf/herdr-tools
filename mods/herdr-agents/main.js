@@ -20,7 +20,7 @@ export default class HerdrAgents extends View {
     const live = !checking();
     this.view = options.view === "usage" ? new UsagePanel(options, cx, live)
       : options.view === "activity" ? new Dashboard(options, cx, live)
-      : new Settings(options, cx);
+      : new Settings(options, cx, live);
   }
 
   render(cx) {

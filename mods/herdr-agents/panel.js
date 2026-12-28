@@ -4,11 +4,12 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import * as fs from "fs/promises";
-import { agents, appHome, layout, nextCommand, openOverlay, run, shared, window } from "herdr";
+import { appHome, layout, nextCommand, openOverlay, run, shared, window } from "herdr";
 import { ActivityLog, expired, serial } from "./activity.js";
 import { settingsDialog } from "./catalog.js";
 import { fetchLimits, fetchMachineLimits, reachable } from "./cli.js";
 import { openActivity } from "./nav.js";
+import { allAgents } from "./project-agents.js";
 import { FOUND, LIMITS, MACHINE_LIMITS, SETTINGS, byGroup, enabledProviders, hasPlanLimits, machineExtras, machineProviders, MACHINE_STALE_INTERVALS, percent, shownHere, problem, railLevel, railText, resetAt, savedClaude, usageSettings } from "./usage.js";
 import { levelColor, meter, programIcon, windowLine } from "./widgets.js";
 
@@ -104,7 +105,7 @@ export class UsagePanel {
   }
 
   render(t) {
-    this.recorder?.observe(agents());
+    this.recorder?.observe(allAgents());
     const found = /** @type {any} */ (shared(FOUND));
     const settings = usageSettings(shared(SETTINGS), found);
     const limits = /** @type {any} */ (shared(LIMITS));

@@ -6,7 +6,8 @@ FROM node:lts AS node
 
 FROM ubuntu:24.04
 RUN apt-get update \
- && apt-get install -y --no-install-recommends build-essential ca-certificates curl gh git openssh-client python3 \
+ && apt-get install -y --no-install-recommends build-essential ca-certificates curl gh git openssh-client python3 xxd \
+ && test -x /usr/bin/xxd \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=go /usr/local/go /usr/local/go
 COPY --from=node /usr/local/bin /usr/local/bin

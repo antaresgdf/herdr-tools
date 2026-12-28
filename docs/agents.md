@@ -36,14 +36,18 @@ agents (Claude Code, Codex, OpenCode), an activity dashboard. The `herdr-agents`
     to its limit.
   - A row's tooltip: the plan and all windows with reset time and what is left until then; a click opens the
     dashboard. The block fits its height itself.
-- **Agent activity** — a tab ("Agent activity" in the palette, or a click on the Limits block; a tab already open
-  in the space is selected, no new one is created). A center column up to 1200 px: limits, agents now (by status
-  or by space, a click runs `agent.focus`), time per status today, tokens and estimated cost at API prices for
-  7/30/90 days: by day, model and project folder.
-- **Sessions** — the second page of that tab ("Agent sessions" in the palette): conversations with Claude Code and Codex in a terminal, newest first,
-  from this computer and every machine Herdr reaches. The button depends on what is known about the session:
-  - **Show** — it is open, a click goes to its terminal;
-  - **Continue** — it is closed, a click continues it in its folder, in a new tab of that folder's space or in a new space;
+- **Agent activity** opens from the palette or the Limits block and reuses the tab in the current space.
+  **Agents now** groups terminal agents and [project chats](bots.md#chat-in-a-project-folder) by status or space.
+  Click a row to go to the terminal or chat. **Today** counts each conversation once, even if you close and
+  reopen its tab while the agent works. A closed, idle [pinned chat](sidebar.md#how-it-works) adds no time.
+  The page also shows limits, tokens and estimated cost at API prices
+  for 7, 30 or 90 days by day, model and project folder.
+- **Sessions** ("Agent sessions" in the palette) lists conversations with Claude Code and Codex by last activity,
+  newest first. **Chat** marks a local project conversation. **Terminal** marks a session on this computer or
+  another machine Herdr reaches.
+  - **Show** goes to the open chat tab or terminal.
+  - **Continue** reopens the same chat with its history and agent. For a terminal session it starts the agent
+    in the session's folder, in a new tab of that folder's space or in a new space.
   - **Open a copy** — a terminal in that folder runs the same agent and does not say which session it has. The copy
     (`claude --resume ID --fork-session`, `codex fork ID`) has the whole conversation, and two programs never write to one session;
   - **Folder is gone** — the session's folder no longer exists; the button is off.
@@ -55,8 +59,8 @@ agents (Claude Code, Codex, OpenCode), an activity dashboard. The `herdr-agents`
   In a terminal on another machine, Herdr copies the image there and pastes its path.
   [Project chats](bots.md#write-to-the-bot) show a thumbnail in the draft and in the sent message.
 
-  To tell an open session from a closed one, turn on the switch of the agent under **Open sessions**, for each machine
-  separately. See [below](#where-the-data-comes-from) what it does and where it can't help.
+  To identify open terminal sessions, turn on the agent's switch under **Open sessions** on each machine.
+  Herdr recognizes open chats by their tabs. See [below](#where-the-data-comes-from) how the switch works.
 
 ## Where the data comes from
 
@@ -87,7 +91,9 @@ agents (Claude Code, Codex, OpenCode), an activity dashboard. The `herdr-agents`
   `agents.limits` and survives a Herdr restart; only reports in the old format are asked again at once. The agents
   found are kept in shared `agents.limits.found` and looked for again every 5 minutes, on **Refresh now** and when
   *Usage* opens.
-- **Sessions**: `herdr-agents sessions list` reads the titles from `~/.claude/projects` and asks Codex for its own list.
+- **Sessions** reads project chat titles from the local `herdr-bots` status and requests the full list with
+  `herdr-bots chats` when the snapshot is truncated. Empty conversations and bots' own chats stay out.
+  For terminals, `herdr-agents sessions list` reads the titles from `~/.claude/projects` and asks Codex for its own list.
   The switch (`herdr-agents sessions hook -agent claude on`) adds one `SessionStart` hook to `~/.claude/settings.json` or
   `~/.codex/hooks.json` and changes nothing else there. For Codex it also asks Codex to trust this hook, which Codex
   notes in `config.toml`. If Codex refuses, Herdr removes the newly added hook and shows the error.

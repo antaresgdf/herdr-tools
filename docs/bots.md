@@ -210,7 +210,7 @@ you merge them, use the tab's close button.
 | ⌘T, ⌘N | New tab, new space |
 | ⌃Tab / ⌃⇧Tab or ⇧⌘] / ⇧⌘[ | Next / previous space tab |
 | ⌥⌘] / ⌥⌘[ | Next / previous space |
-| ⌘] / ⌘[ | Next / previous agent |
+| ⌘] / ⌘[ | Next / previous agent in the sidebar, including project chats |
 | ⌘1–9, ⌃1–9 | Select a tab or space by number, respectively |
 
 Navigation keys return to the space. [Editor keys](code.md#keys-in-the-editor) apply in the editor,
@@ -244,6 +244,10 @@ in a terminal runs freely here.
 The tab takes the title of the chat unless you named it. It shows a spinner while the agent works, a red dot when it
 waits for you and a blue one when an answer came while you were elsewhere. Closing the tab doesn't stop the agent. **New chat** and
 **Earlier chats** in the **⋯** menu open other chats of the folder in tabs of their own.
+
+[**Agents** in the sidebar](sidebar.md#how-it-works) shows open chats. When you close a tab, the chat stays
+on the list if pinned or if the agent is working or waiting for you. To find an earlier conversation,
+open [Agent activity → Sessions](agents.md#what-you-see).
 
 Chats run on this computer only. In a space on another machine the menu starts a terminal. Pi has no chat.
 A worktree is another folder, so it has its own chats and permissions. Conversations are kept like those of bots, for 90 days.

@@ -3,7 +3,7 @@
 // install it where the CLIs are missing or offer another API (env.js), from
 // url, and only when SHA256SUMS there has the SHA-256 sums.
 export const RELEASE = Object.freeze({
-  "version": "0.10.0",
-  "url": "https://github.com/antaresgdf/herdr-tools/releases/download/v0.10.0",
-  "sums": "266daa91f7d3e3b757d33281e83c4c8a218dce034415def39af6442e5ea992c1"
+  "version": "0.11.2",
+  "url": "https://github.com/antaresgdf/herdr-tools/releases/download/v0.11.2",
+  "sums": "93a50b999e8c0c76f7218bda7fb4e82902fb7dc7e0f0022c9d24a7cf2a2cfad1"
 });

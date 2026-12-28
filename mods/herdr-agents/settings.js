@@ -16,7 +16,7 @@ import { badge, limitWindows, programIcon, section, toggle } from "./widgets.js"
 const TABS = [{ id: "agents", label: "Agents" }, { id: "skills", label: "Skills" }, { id: "usage", label: "Usage" }];
 
 export class Settings {
-  constructor(options, cx) {
+  constructor(options, cx, live) {
     this.tab = TABS.some((x) => x.id === options?.tab) ? options.tab : "agents";
     // The machine the Agents and Skills tabs look at: null for this computer. The
     // switches and the star apply to every machine; installs and skills are each machine's own.
@@ -29,6 +29,7 @@ export class Settings {
     this.confirm = null; // {target, skill} before replacing the person's own skill
     this.stale = [];
     this.driftError = null;
+    if (!live) return;
     this.loadAgents(cx);
     this.loadDrift(cx);
     if (this.tab === "usage") this.findProviders(cx);

@@ -1,7 +1,8 @@
 import { View, div, image } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
-import { agents, checking, keys, layout, openOverlay, props, run, spaces, theme, updates, window } from "./herdr.js";
+import { checking, keys, layout, openOverlay, props, run, spaces, theme, updates, window } from "./herdr.js";
 import { AgentList, groupedBySpace } from "./agents.js";
+import { allAgents } from "./project-agents.js";
 import { SidebarMenu, formatShortcut, icon } from "./menus.js";
 import { SpaceList, newSpace } from "./spaces.js";
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, sidebarMode, rememberWidth, toggleSidebar } from "./sidebar.js";
@@ -57,8 +58,7 @@ export default class SheetSide extends View {
 
   // "Agents 12": the window has no status row to count them. Grouped by space, no
   // "Needs you" group says how many need you, so the heading does.
-  agentsTitle(t) {
-    const list = agents();
+  agentsTitle(t, list) {
     const needs = groupedBySpace() ? list.filter(a => a.status === "blocked").length : 0;
     return h_flex().gap(6).items_center().child("Agents")
       .when(list.length > 0, el => el.child(div().text_color(t.dim).opacity(0.8).child(String(list.length))))
@@ -132,6 +132,7 @@ export default class SheetSide extends View {
   }
 
   agentList(t, narrow) {
+    const list = allAgents({ includeClosedPins: true });
     const grouped = groupedBySpace();
     const sort = this.button(t, "sheet-agent-sort", grouped ? "layers" : "clock",
       `Sort agents: ${grouped ? "Grouped by space" : "Priority"}`,
@@ -140,13 +141,13 @@ export default class SheetSide extends View {
     const settings = this.button(t, "sheet-agent-settings", "settings", "Agents settings",
       () => openOverlay(settingsDialog()));
     return v_flex().size_full().min_h(0).text_size(13)
-      .when(!narrow, el => el.child(this.heading(t, this.agentsTitle(t)).mx(8).mt(6)
+      .when(!narrow, el => el.child(this.heading(t, this.agentsTitle(t, list)).mx(8).mt(6)
         .child(h_flex().gap(2).items_center().child(settings).child(sort))))
-      .when(!narrow && agents().length === 0, el => el.child(div().px(16).text_size(12).line_height("18px").text_color(t.dim)
+      .when(!narrow && list.length === 0, el => el.child(div().px(16).text_size(12).line_height("18px").text_color(t.dim)
         .tooltip("Older versions and agents inside tmux may not report it.")
-        .child("Agents show up here once they report their status.")))
+        .child("Open a project chat or start an agent that reports its status.")))
       .child(v_flex().id("sheet-agents").flex_1().min_h(0).px(narrow ? 0 : 8)
-        .overflow_y_scrollbar().mode("hover").children(this.agents.rows(t, narrow)))
+        .overflow_y_scrollbar().mode("hover").children(this.agents.rows(t, narrow, list)))
       .when(narrow, el => el.child(h_flex().h(28).flex_none().items_center().justify_center()
         .child(div().id("sheet-agents-expand").text_color(t.dim).hover(s => s.text_color(t.foreground)).tooltip("Expand sidebar")
           .on_click(toggleSidebar).child("»"))));

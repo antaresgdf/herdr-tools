@@ -3,12 +3,13 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import * as fs from "fs/promises";
-import { agents, openOverlay, run, setShared, shared, window } from "herdr";
+import { openOverlay, run, setShared, shared, window } from "herdr";
 import { STATUSES, bySpace, dayKey, durations, parseLog, placeName, span } from "./activity.js";
 import { settingsDialog } from "./catalog.js";
 import { cli, fetchLimits, fetchMachineLimits, reachable } from "./cli.js";
 import { VIEW } from "./nav.js";
 import { LOG_DIR } from "./panel.js";
+import { allAgents, showProject } from "./project-agents.js";
 import { Sessions } from "./sessions.js";
 import { compact, money, summarize, tokensOf, withMachines } from "./stats.js";
 import { FOUND, LIMITS, MACHINE_LIMITS, MACHINE_STALE_INTERVALS, SETTINGS, hasPlanLimits, machineExtras, machineProviders, problem, seriesSlot, shownHere, usageSettings } from "./usage.js";
@@ -114,9 +115,9 @@ export class Dashboard {
   }
 
   agentsNow(t, now) {
-    const list = [...agents()].sort((a, b) => (rank[b.status] ?? 0) - (rank[a.status] ?? 0) || (b.since ?? 0) - (a.since ?? 0));
+    const list = allAgents().sort((a, b) => (rank[b.status] ?? 0) - (rank[a.status] ?? 0) || (b.since ?? 0) - (a.since ?? 0));
     const counts = STATUSES.map((s) => /** @type {[string, number]} */ ([s, list.filter((a) => a.status === s).length])).filter(([, n]) => n > 0);
-    const groups = /** @type {[string, import("herdr").AgentInfo[]][]} */ (this.groupBy === "status"
+    const groups = /** @type {[string, typeof list][]} */ (this.groupBy === "status"
       ? STATUSES.map((s) => [s, list.filter((a) => a.status === s)])
       : bySpace(list));
     return v_flex().gap(8)
@@ -127,7 +128,7 @@ export class Dashboard {
       .children(groups.filter(([, items]) => items.length).map(([name, items]) => v_flex().gap(2)
         .child(div().text_size(11.5).text_color(t.dim).pt(4).child(this.groupBy === "status" ? name[0].toUpperCase() + name.slice(1) : name))
         .children(items.map((a) => h_flex().id(`activity-agent-${a.address}`).h(30).px(8).gap(10).items_center().rounded(6)
-          .cursor_pointer().hover((s) => s.bg(t.hover)).on_click(() => run("agent.focus", { terminal: a.address }))
+          .cursor_pointer().hover((s) => s.bg(t.hover)).on_click(() => a.chat ? showProject(a.chat) : run("agent.focus", { terminal: a.address }))
           .child(div().size(8).flex_none().rounded_full().bg(statusColor(t, a.status)))
           .child(programIcon(t, a.program, 14))
           .child(div().flex_1().min_w(0).truncate().child(`${placeName(a.space_name, a.address)} › ${a.tab_name}`))

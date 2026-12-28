@@ -33,6 +33,8 @@
     "herdr-agents": [
       "ui.js",
       "catalog.js",
+      "project.js",
+      "project-agents.js",
       "clone/clones.js",
       "tools.js",
       "env.js",
@@ -47,6 +49,8 @@
       "clone/herdr.js",
       "clone/clonekit.js",
       "clone/clones.js",
+      "project.js",
+      "project-agents.js",
       "dialogs.js",
       "tools.js",
       "env.js",
@@ -92,6 +96,7 @@
       "ui.js",
       "diff.js",
       "project.js",
+      "project-agents.js",
       "area.js",
       "navigation.js"
     ]

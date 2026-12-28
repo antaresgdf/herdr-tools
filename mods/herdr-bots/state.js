@@ -1,3 +1,5 @@
+import { tabName } from "./project.js";
+
 export const tabId = (tab) => tab.conversation ? tab.owner + "/" + tab.conversation : tab.path ?? tab.terminal;
 
 export function choose(tabs, target) {
@@ -228,6 +230,24 @@ export function notices(s, seen) {
   return { keys, fresh };
 }
 
+const chatStatus = (asking, chat) => asking ? "blocked" : chat?.state === "running" ? "working" : null;
+
+// Keep only the metadata needed to show and reopen active or pinned chats.
+export function projectActivity(snapshot, previous, now, pins = new Set()) {
+  const active = {};
+  for (const p of snapshot?.projects ?? []) {
+    const asking = new Set(p.questionChats);
+    for (const c of p.chats) {
+      const status = snapshot.stopped ? null : chatStatus(asking.has(c.id), c);
+      if (!status && !pins.has(c.id)) continue;
+      const old = previous[c.id];
+      active[c.id] = { owner: p.id, folder: p.project, agent: c.agent, title: tabName(c.title), status,
+        since: !status ? null : old?.status === status ? old.since : now };
+    }
+  }
+  return active;
+}
+
 /**
  * What the tabs of chats show about them. A turn that ended unseen stays "done"
  * until its tab shows.
@@ -239,8 +259,7 @@ export function tabStates(entries, projects, seen) {
   const chats = new Map(projects.flatMap(p => p.chats).map(c => [c.id, c]));
   return Object.fromEntries(Object.entries(entries).map(([pane, e]) => {
     const c = chats.get(e.conversation), was = e.status ?? null;
-    const status = asking.has(e.conversation) ? "blocked" : c?.state === "running" ? "working"
-      : was && c && !seen.has(e.conversation) ? "done" : null;
+    const status = chatStatus(asking.has(e.conversation), c) ?? (was && c && !seen.has(e.conversation) ? "done" : null);
     return [pane, { ...e, agent: c?.agent || e.agent, status }];
   }));
 }

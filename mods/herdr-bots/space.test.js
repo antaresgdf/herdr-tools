@@ -163,8 +163,21 @@ test("a question in a folder's chat leads to its tab, open or closed", () => {
   fake.panes = [];
   fake.ran = [];
   command("chat_P_" + id);
+  command("chat_P_" + id);
+  assert.equal(fake.ran.length, 1, "two clicks before the pane is claimed open one tab");
   assert.equal(fake.ran[0].name, "tab.new");
   assert.equal(fake.ran[0].args.props.conversation, id);
+  view.close();
+});
+
+test("a local project conversation cannot open in a remote space", () => {
+  const { view } = mount();
+  fake.spaces[0].machine = "vps";
+  fake.notes = [];
+  feed.status = status({ ...project, chats: [{ id: "remote", title: "Build", agent: "codex" }] });
+  command("chat_P_remote");
+  assert.deepEqual(fake.ran, []);
+  assert.match(fake.notes[0].body, /local space/);
   view.close();
 });
 

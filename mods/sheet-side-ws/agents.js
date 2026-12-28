@@ -1,12 +1,14 @@
 import { div, image, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { agents, terminals, panes, focused, spaces, hc, run, shared, setAgentOrder, window, layoutOptions } from "./herdr.js";
-import { KEYS } from "./contracts.js";
+import { terminals, panes, focused, spaces, hc, run, shared, setShared, setAgentOrder, window, layoutOptions } from "./herdr.js";
+import { KEYS, MODS } from "./contracts.js";
+import { showProject } from "./project-agents.js";
 
 const rank = { blocked: 4, done: 3, working: 2, idle: 1 };
 const urgency = status => rank[status] ?? 0;
 const sections = { blocked: "Needs you", done: "Done", working: "Working", idle: "Idle" };
 export const groupedBySpace = () => shared("agents.sort") === "grouped";
+const show = a => a.chat ? showProject(a.chat) : run("pane.focus", { pane: a.pane });
 
 // "DRAIK › DRAIK-524" for a space of a ws task (published by the spaces list), else its name.
 function spaceLabel(agent) {
@@ -30,6 +32,10 @@ function labelsFor(list) {
   const labels = new Map();
   const seen = new Map();
   for (const a of list) {
+    if (a.chat) {
+      labels.set(a.address, { label: a.tab_name, detail: a.tab_name });
+      continue;
+    }
     const tab = tabs.get(a.tab);
     const many = counts.get(a.tab) > 1;
     const lead = many ? a : leads.get(a.tab);
@@ -96,7 +102,7 @@ export class AgentList {
     catch { this.changed = {}; }
     if (!this.changed || typeof this.changed !== "object" || Array.isArray(this.changed)) this.changed = {};
 
-    if (persist) cx.timer.every(30000, cx => { if (window()?.visible && agents().length) cx.notify(); });
+    if (persist) cx.timer.every(30000, cx => { if (window()?.visible && this.hasAgents) cx.notify(); });
   }
 
   restorePins(all) {
@@ -125,6 +131,10 @@ export class AgentList {
   }
 
   togglePin(agent, cx) {
+    if (agent.chat) {
+      this.hovered = null;
+      return run(`${MODS.bots}.pin_${agent.chat.conversation}`);
+    }
     const request = this.pendingPins.get(agent.address);
     this.writePin(agent.address, !(request?.visible ? request.pinned : agent.pinned), cx);
   }
@@ -197,10 +207,11 @@ export class AgentList {
       saveHelperChoices({ ...helperChoices(), [a.address]: !folded });
       cx.notify();
     };
-    const duration = age(now - this.changed[a.address].at);
+    const duration = a.chat && !a.pane && a.status === "idle" ? "Closed" : age(now - this.changed[a.address].at);
     const machine = a.address.includes("/") ? a.address.split("/")[0] : null;
     const pic = appIcon(a.program, 15, t);
     const full = byPriority || a.pinned;
+    const pin = this.hovered === a.address;
     const title = full ? a.space_name || label : detail ?? (/^\d+$/.test(label) ? a.program?.name || label : label);
     const helperStatus = members.reduce((top, kid) => urgency(kid.status) > urgency(top) ? kid.status : top, null);
     return h_flex().id(`agent-${a.address}`).h(30).px(8).gap(7).rounded(7).flex_none().items_center()
@@ -212,7 +223,7 @@ export class AgentList {
         else if (this.hovered === a.address) this.hovered = null;
         cx.notify();
       })
-      .on_click(() => run("pane.focus", { pane: a.pane }))
+      .on_click(() => show(a))
       .when(Boolean(pic), el => el.child(div().id(`agent-icon-${a.address}`).flex_none().child(pic)
         .when(members.length > 0 && !forced, icon => icon.on_click(toggle))))
       .child(h_flex().flex_1().min_w(0).items_center().gap(5)
@@ -226,7 +237,7 @@ export class AgentList {
           .on_click(toggle).tooltip(folded ? "Show helpers" : "Hide helpers"))
         .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11))
         .when(folded, btn => btn.child(String(members.length)))))
-      .when(this.hovered === a.address, el => el.child(
+      .when(pin, el => el.child(
         div().id(`pin-${a.address}`).p(2).rounded(4).flex_none().text_color(t.dim).cursor_pointer()
           .hover(s => s.bg(t.hover).text_color(t.foreground))
           .tooltip(a.pinned ? "Unpin" : "Pin to the top")
@@ -235,7 +246,7 @@ export class AgentList {
             this.togglePin(a, cx);
           })
           .child(svg(`mods/workspace-chrome/${a.pinned ? "pin-off" : "pin"}.svg`).size(13))))
-      .when(this.hovered !== a.address, el => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(duration)))
+      .when(!pin, el => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(duration)))
       .child(mark(t, a.status, byPriority && !a.pinned));
   }
 
@@ -252,10 +263,11 @@ export class AgentList {
       .child(mark(t, status, byPriority));
   }
 
-  rows(t, rail) {
+  rows(t, rail, agents) {
+    this.hasAgents = agents.length > 0;
     const all = terminals();
     if (this.persist) this.restorePins(all);
-    const list = agents().map(agent => {
+    const list = agents.map(agent => {
       const request = this.pendingPins.get(agent.address);
       if (!request?.visible) return agent;
       if (request.accepted && agent.pinned === request.pinned) {
@@ -294,11 +306,15 @@ export class AgentList {
     const rest = top.filter(item => !item.agent.pinned);
 
     const ordered = [...pinned, ...rest];
-    setAgentOrder(ordered.map(({ agent }) => agent.address));
+    setAgentOrder(ordered.filter(({ agent }) => !agent.chat).map(({ agent }) => agent.address));
+    if (this.persist) {
+      const order = ordered.map(({ agent }) => agent.address);
+      if (JSON.stringify(order) !== JSON.stringify(shared(KEYS.agentOrder) ?? [])) setShared(KEYS.agentOrder, order);
+    }
     // A fixed cell centered in the rail: the rail is wider where window buttons sit above it.
     if (rail) return ordered.map(({ agent: a }, i) => h_flex().flex_none().justify_center().child(h_flex().id(`agent-${a.address}`).w(36).h(26).px(1).gap(3)
       .rounded(6).flex_none().items_center().when(a.focused, el => el.bg(t.selected)).hover(s => s.bg(t.hover))
-      .tooltip(`${spaceLabel(a)} · ${a.tab_name}`).on_click(() => run("pane.focus", { pane: a.pane }))
+      .tooltip(`${spaceLabel(a)} · ${a.tab_name}`).on_click(() => show(a))
       .child(h_flex().flex_1().min_w(0).justify_end().child(appIcon(a.program, 15, t) ?? div().text_color(a.focused ? t.foreground : t.muted).child(String(i + 1))))
       .child(mark(t, a.status, true))));
 

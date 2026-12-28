@@ -5,12 +5,13 @@ import { botView, findNode } from "./area.js";
 import { cli, connectTelegram, core, root, version } from "./cli.js";
 import { BLOCKS, KEYS as AREA, MODS } from "./contracts.js";
 import { decision } from "./daemon.js";
-import { onMain } from "./navigation.js";
+import { onMain, spaceFocus } from "./navigation.js";
 import { botTabs, closeBot, dialog, openBot, openChat, openProject, showPanel } from "./open.js";
-import { failure, keyAction, KEYS, live, liveChats, matches, notices, owners, parseStatus, questionTarget, summary, tabId, tabStates, waiting } from "./state.js";
+import { allAgents, chatPins, focusProject } from "./project-agents.js";
+import { failure, keyAction, KEYS, live, liveChats, matches, notices, owners, parseStatus, projectActivity, questionTarget, summary, tabId, tabStates, waiting } from "./state.js";
 import { badge, dot } from "./widgets.js";
 
-// Only the revision is shared on disk. Previews stay in this mod's memory.
+// Message previews stay in this mod's memory.
 export let feed = {
   status: null, error: "", problem: "", starting: false, stopped: false, terminal: "",
   chat: null, projects: new Set(), // the chat view of the bot area, and those in the tabs of spaces
@@ -61,17 +62,25 @@ function dismissQuestions(root, keys) {
   return visible;
 }
 
+function openConversation(id, conversation) {
+  const b = owner(id);
+  if (!b) return showPanel({ page: "gone" });
+  return b.project ? openProject(b, conversation) : openChat(b, conversation);
+}
+
 export function command(name) {
   if (name === "panel") return showPanel();
   if (name === "new") return dialog("new");
   if (name === "chat") return showPanel({ page: "pick" });
   if (name === "inbox") return showPanel({ page: "inbox" });
-  const chat = /^chat_([^_]+)_(.+)$/.exec(name);
-  if (chat) {
-    const b = owner(chat[1]);
-    if (!b) return showPanel({ page: "gone" });
-    return b.project ? openProject(b, chat[2]) : openChat(b, chat[2]);
+  if (name.startsWith("pin_")) {
+    const id = name.slice(4), pins = chatPins();
+    if (!pins.delete(id)) pins.add(id);
+    setShared(AREA.botsPins, [...pins]);
+    return publishActivity(pins);
   }
+  const chat = /^chat_([^_]+)_(.+)$/.exec(name);
+  if (chat) return openConversation(chat[1], chat[2]);
   const item = questionTarget(name);
   if (item) return showPanel(item);
   const target = /^(blocked|inbox)_([^_]+)_(.+)$/.exec(name);
@@ -100,8 +109,35 @@ export function command(name) {
     const path = decodeURIComponent(name.slice(5));
     return openBot({ path, title: path.slice(path.lastIndexOf("/") + 1) });
   }
+  if (name === "agentNext" || name === "agentPrev") {
+    const target = adjacentAgent(name === "agentNext" ? 1 : -1);
+    if (target?.chat) {
+      const { conversation, owner } = target.chat;
+      return target.pane ? focusProject(conversation) : openConversation(owner, conversation);
+    }
+    if (target) return onMain(["agent.focus", { terminal: target.address }]);
+  }
   const action = keyAction(name);
   if (action) onMain(action);
+}
+
+// Herdr's native order accepts terminals only. Match its treatment of unlisted agents.
+function adjacentAgent(step) {
+  const agents = allAgents({ includeClosedPins: true });
+  if (!agents.some(a => a.chat)) return;
+  const order = /** @type {string[]} */ (shared(AREA.agentOrder) ?? []);
+  const rank = new Map(order.map((address, i) => [address, i]));
+  agents.sort((a, b) => (rank.get(a.address) ?? order.length) - (rank.get(b.address) ?? order.length));
+  const here = spaceFocus();
+  const index = agents.findIndex(a => (a.pane && a.pane === here?.pane) || (!a.chat && a.address === here?.terminal));
+  if (index < 0) return step > 0 ? agents[0] : agents.at(-1);
+  return agents[(index + step + agents.length) % agents.length];
+}
+
+function publishActivity(pins = chatPins()) {
+  const previous = shared(AREA.botsActivity) ?? {};
+  const active = projectActivity(feed.status, previous, Date.now(), pins);
+  if (JSON.stringify(active) !== JSON.stringify(previous)) setShared(AREA.botsActivity, active);
 }
 
 // The tab strip draws what a chat in a tab does now.
@@ -215,6 +251,7 @@ export class Button {
         }
         feed.status = s;
         feed.error = s?.daemon.inboxError ?? "";
+        publishActivity();
         if (s) {
           markTabs();
           const seen = shared(KEYS.botsSeen) ?? [];

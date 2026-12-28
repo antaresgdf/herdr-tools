@@ -1,6 +1,7 @@
+import { Buffer } from "buffer";
 import { explain, resetTime, stamp } from "./state.js";
 
-const bytes = text => encodeURIComponent(text).replace(/%../g, ".").length;
+const bytes = text => Buffer.from(text).length;
 
 export function decode(entries) {
   const events = [];
@@ -71,20 +72,32 @@ const sentences = {
   agent: ["Ran", "Running", "agent"], tool: ["Used", "Using", "tool"],
 };
 
-function step(e) {
-  const type = category(e), command = type === "command";
-  const failed = Boolean(e.error) || ["failed", "error", "interrupted"].includes(e.status);
-  const shell = command && /^(?:\/[^\s]+\/)?(?:ba|z)?sh -l?c '((?:[^']|'"'"'|'\\'')*)'$/.exec(e.input);
-  const text = command ? shell?.[1].replace(/'"'"'|'\\''/g, "'") || e.input : e.input || e.files?.join(", ");
-  const [past, live] = sentences[type], running = e.event === "tool_started";
-  const verb = e.status === "interrupted" ? "Interrupted" : failed ? "Failed" : running ? live : past;
-  const name = type === "tool" ? e.name : type === "skill" || type === "agent" ? type : "";
-  return { ...e, type, command, failed, running, title: [verb, name, (text || (command ? "command" : "")).split("\n")[0]].filter(Boolean).join(" ") };
+function step(e, previous) {
+  const s = previous ? { ...previous, ...e, pos: previous.pos } : { ...e };
+  s.type = category(s);
+  s.command = s.type === "command";
+  s.failed = Boolean(s.error) || ["failed", "error", "interrupted"].includes(s.status);
+  s.running = s.event === "tool_started";
+  s.title = undefined;
+  return s;
+}
+
+// Collapsed groups need counts only. Parse the command when its title is shown.
+export function stepTitle(e) {
+  if (e.title !== undefined) return e.title;
+  const [past, live] = sentences[e.type];
+  const verb = e.status === "interrupted" ? "Interrupted" : e.failed ? "Failed" : e.running ? live : past;
+  const name = e.type === "tool" ? e.name : e.type === "skill" || e.type === "agent" ? e.type : "";
+  const text = e.input || (e.command ? "command" : e.files?.join(", ") || "");
+  const shell = e.command && /^(?:\/[^\s]+\/)?(?:ba|z)?sh -l?c '([^']*(?:(?:'"'"'|'\\'')[^']*)*)'$/.exec(text);
+  const line = (shell?.[1] || text).split("\n", 1)[0];
+  e.title = [verb, name, shell ? line.replace(/'"'"'|'\\''/g, "'") : line].filter(Boolean).join(" ");
+  return e.title;
 }
 
 // One line stands for the whole run of calls, in the order the kinds first appeared.
 export function summary(steps) {
-  if (steps.length === 1) return steps[0].title;
+  if (steps.length === 1) return stepTitle(steps[0]);
   const live = steps.at(-1).running, counts = new Map();
   for (const s of steps) {
     const seen = counts.get(s.type) ?? new Set();
@@ -128,12 +141,26 @@ const open = ["running", "question", "stopping", "reconciling"];
 // stays in the feed then, so it does not leave for the queue and come back.
 export const waitsBehind = (snapshot, id) => snapshot.state !== "queued" && !!snapshot.queue?.some(q => q.messageId === id);
 
-// Journal rows have stable positions. A live item overlays only its own attempt.
-// What the agent did goes into its turn, what it says to the owner stays in the feed.
-export function transcript(events, snapshot, pending) {
+function newTurn(e) {
+  return { event: "turn", key: "turn/" + attempt(e), pos: e.pos, run: e.run, attempt: e.attempt, at: e.at, details: [] };
+}
+
+function groupSteps(items) {
+  const details = [];
+  for (const e of items) {
+    const group = details.at(-1);
+    if (e.event !== "tool_started" && e.event !== "tool_finished") details.push(e);
+    else if (group?.steps) group.steps.push(e);
+    else details.push({ pos: e.pos, steps: [e] });
+  }
+  return details;
+}
+
+// Each conversation owns an append-only journal. Loading an earlier page starts a new one.
+export function transcript(events) {
   const rows = [], turns = new Map(), tools = new Map(), questions = new Map(), texts = new Map(), last = new Map();
   const messages = new Set(), finished = new Set(), introductions = new Set();
-  let first = false, moved;
+  let first = false, moved, count = 0, previousSnapshot, visible;
   function push(row) {
     rows.push(row);
     return row;
@@ -142,16 +169,12 @@ export function transcript(events, snapshot, pending) {
     const key = attempt(e);
     let row = turns.get(key);
     if (!row) {
-      row = push({ event: "turn", key: "turn/" + key, pos: e.pos, run: e.run, attempt: e.attempt, at: e.at, details: [] });
+      row = push(newTurn(e));
       turns.set(key, row);
     }
     return row;
   }
-  function detail(e, row) {
-    turn(e).details.push(row);
-    return row;
-  }
-  function add(e) {
+  function add(e, overlay = null) {
     const key = attempt(e), item = key + "/" + e.itemId;
     switch (e.event) {
       case "conversation_created": first = true; break;
@@ -174,11 +197,9 @@ export function transcript(events, snapshot, pending) {
         moved = null;
         break;
       case "text": {
-        let text = texts.get(item);
-        if (!text) {
-          text = detail(e, { ...e, text: "", offset: e.offset ?? 0 });
-          texts.set(item, text);
-        }
+        const details = (overlay ?? turn(e)).details;
+        const index = texts.get(item) ?? details.length;
+        const text = details[index] ? { ...details[index] } : { ...e, text: "", offset: e.offset ?? 0 };
         const start = e.offset ?? 0;
         if (start < text.offset) {
           // A snapshot can repeat a suffix already committed to the journal.
@@ -194,19 +215,23 @@ export function transcript(events, snapshot, pending) {
         text.text += e.text;
         text.offset = start + bytes(e.text);
         text.partial = !!e.partial;
-        if (e.phase !== "commentary") last.set(key, text);
+        details[index] = text;
+        if (!overlay) {
+          texts.set(item, index);
+          if (e.phase !== "commentary") last.set(key, index);
+        }
         break;
       }
       case "tool_started":
       case "tool_finished": {
-        const previous = tools.get(item);
-        if (previous) {
-          if (previous.event !== "tool_finished") Object.assign(previous, step({ ...previous, ...e, pos: previous.pos }));
-        } else tools.set(item, detail(e, step(e)));
+        const details = (overlay ?? turn(e)).details;
+        const index = tools.get(item) ?? details.length, previous = details[index];
+        if (previous?.event !== "tool_finished") details[index] = step(e, previous);
+        if (!overlay) tools.set(item, index);
         break;
       }
       case "compacted":
-        detail(e, { ...e, event: "note", text: "Context compacted" });
+        turn(e).details.push({ ...e, event: "note", text: "Context compacted" });
         break;
       case "question":
         turn(e);
@@ -227,9 +252,10 @@ export function transcript(events, snapshot, pending) {
       }
       case "final": {
         finished.add(key);
-        const text = e.itemId ? texts.get(item) : last.get(key), row = turns.get(key);
-        if (row) Object.assign(row, { endedAt: e.at, status: e.status });
-        if (text && (e.text || e.silent || e.partial)) row.details.splice(row.details.indexOf(text), 1);
+        const row = turns.get(key), index = e.itemId ? texts.get(item) : last.get(key);
+        const text = row?.details[index];
+        if (text && (e.text || e.silent || e.partial)) row.details.splice(index, 1);
+        if (row) Object.assign(row, { endedAt: e.at, status: e.status, details: groupSteps(row.details) });
         // An interrupted reply stays readable without opening the turn.
         if (text && e.partial && !e.text) push({ ...text, partial: true });
         if ((e.text || e.files?.length) && !e.silent) push(e);
@@ -240,35 +266,45 @@ export function transcript(events, snapshot, pending) {
       }
       case "warning": {
         const note = { ...e, event: "note", text: explain(e.reason || e.text), error: true };
-        if (e.run) detail(e, note);
+        if (e.run) turn(e).details.push(note);
         else push(note);
       }
     }
   }
-  for (const e of events) add(e);
-  const { run, attempt: n, tail, tools: live } = snapshot, current = attempt(snapshot);
-  if (run && !finished.has(current) && open.includes(snapshot.state)) {
-    const row = turn({ run, attempt: n, pos: "live" });
-    row.live = true;
-    for (const e of live ?? []) add({ run, attempt: n, event: "tool_started", pos: e.itemId, ...e });
-    if (tail?.text) add({ run, attempt: n, event: "text", pos: tail.itemId, partial: true, ...tail });
-  }
-  for (const e of pending.values()) {
-    if (messages.has(e.messageId) || waitsBehind(snapshot, e.messageId)) continue;
-    messages.add(e.messageId);
-    rows.push({ ...e, event: "message", pos: e.messageId, author: "owner", sending: true });
-  }
-  for (const row of turns.values()) {
-    const details = [];
-    for (const e of row.details) {
-      const group = details.at(-1);
-      if (e.title === undefined) details.push(e);
-      else if (group?.steps) group.steps.push(e);
-      else details.push({ pos: e.pos, steps: [e] });
+  function project(snapshot) {
+    const { run, attempt: n, tail, tools: live } = snapshot, current = attempt(snapshot);
+    const result = rows.slice();
+    // Live tools and text can change or disappear before they reach the journal.
+    if (run && !finished.has(current) && open.includes(snapshot.state)) {
+      const base = turns.get(current);
+      const row = base ? { ...base, details: base.details.slice() } : newTurn({ run, attempt: n, pos: "live" });
+      row.live = true;
+      for (const e of live ?? []) add({ run, attempt: n, event: "tool_started", pos: e.itemId, ...e }, row);
+      if (tail?.text) add({ run, attempt: n, event: "text", pos: tail.itemId, partial: true, ...tail }, row);
+      result[base ? result.indexOf(base) : result.length] = row;
     }
-    row.details = details;
+    // A turn without a clock or work of its own adds nothing.
+    return result.filter(r => r.event !== "turn" || r.live || r.details.length ||
+      r.endedAt && !isNaN(Date.parse(r.at)) && !introductions.has(attempt(r)))
+      .map(r => r.event === "turn" && !finished.has(attempt(r)) ? { ...r, details: groupSteps(r.details) } : r);
   }
-  // A turn without a clock or work of its own adds nothing.
-  return rows.filter(r => r.event !== "turn" || r.live || r.details.length ||
-    r.endedAt && !isNaN(Date.parse(r.at)) && !introductions.has(attempt(r)));
+
+  function read(snapshot, pending) {
+    if (count < events.length || snapshot !== previousSnapshot) {
+      while (count < events.length) {
+        add(events[count]);
+        count++;
+      }
+      visible = project(snapshot);
+      previousSnapshot = snapshot;
+    }
+    if (!pending.size) return visible;
+    const result = visible.slice();
+    for (const e of pending.values()) {
+      if (messages.has(e.messageId) || waitsBehind(snapshot, e.messageId)) continue;
+      result.push({ ...e, event: "message", pos: e.messageId, author: "owner", sending: true });
+    }
+    return result;
+  }
+  return { events, read };
 }

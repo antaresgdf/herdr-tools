@@ -13,7 +13,7 @@ import { Picker, pill } from "./picker.js";
 import { chatTab, uuid } from "./project.js";
 import * as question from "./question.js";
 import { agentNames, chatStates, chatTitle, explain, failure, KEYS as PANEL, resetTime, stamp, tabId } from "./state.js";
-import { attempt, questionKey, readPage, summary, transcript, turnTitle } from "./transcript.js";
+import { attempt, questionKey, readPage, stepTitle, summary, transcript, turnTitle } from "./transcript.js";
 import { button, iconButton, note, spinner, split } from "./ui.js";
 import { avatar, card, clip, doctorReport, dot, icon, link, row, trust } from "./widgets.js";
 
@@ -127,6 +127,11 @@ export class Conversation {
     through, before, after);
   }
 
+  rows() {
+    if (this.history?.events !== this.events) this.history = transcript(this.events);
+    return this.history.read(this.snapshot ?? {}, this.pending);
+  }
+
   async update(current) {
     const data = await readTextFile(root() + "/state/pub/" + snapshotFile(this.tab));
     if (!current()) return;
@@ -221,9 +226,9 @@ export class Conversation {
     cx.spawn(async cx => {
       try {
         const page = await this.page(this.through, this.first);
-        const visible = transcript(this.events, this.snapshot, this.pending);
+        const visible = this.rows();
         this.anchor = { key: rowKey(visible[0]), y: this.scroll.offset().y, height: this.scroll.viewport_size().height };
-        this.events.unshift(...page.events);
+        this.events = page.events.concat(this.events);
         this.first = page.first;
         this.older = page.older;
         this.truncated ||= page.truncated;
@@ -610,7 +615,7 @@ export function conversation(t, c, handle) {
   const { tab, id } = c, { active } = c.host;
   const b = c.bot() ?? { id: tab.owner, name: tab.title, project: tab.project };
   const s = c.snapshot ?? {}, state = c.state();
-  const rows = transcript(c.events, s, c.pending);
+  const rows = c.rows();
   const info = diagnosis(t, c);
   const centered = !rows.length && (state === "trust" || state === "waiting_login");
   const asking = c.question && !c.question.closed && !feed.stopped && !c.error;
@@ -805,14 +810,17 @@ const glyphs = { command: icon("terminal"), file: icon("square-pen"), web: icon(
   skill: "mods/herdr-bots/book.svg", agent: "mods/herdr-bots/bot.svg", tool: "mods/herdr-bots/tool.svg" };
 
 function steps(t, c, group, id) {
-  const { steps } = group, one = steps.length === 1, failed = steps.filter(s => s.failed).length;
-  const label = summary(steps) + (failed && !one ? ` · ${failed} failed` : "");
-  const box = v_flex().gap(4).child(disclosure(t, c, id, label, { glyph: glyphs[steps[0].type], failed: one && failed > 0, live: steps.at(-1).running }));
+  const { steps } = group, one = steps.length === 1;
+  if (!group.label) {
+    const failed = steps.filter(s => s.failed).length;
+    group.label = summary(steps) + (failed && !one ? ` · ${failed} failed` : "");
+  }
+  const box = v_flex().gap(4).child(disclosure(t, c, id, group.label, { glyph: glyphs[steps[0].type], failed: one && steps[0].failed, live: steps.at(-1).running }));
   if (!c.expanded.has(id)) return box;
   const inner = v_flex().pl(20).gap(4);
   for (const step of steps) {
     const own = one ? id : id + "/" + step.pos;
-    if (!one) inner.child(disclosure(t, c, own, step.title, { glyph: glyphs[step.type], failed: step.failed }));
+    if (!one) inner.child(disclosure(t, c, own, stepTitle(step), { glyph: glyphs[step.type], failed: step.failed }));
     if (!c.expanded.has(own)) continue;
     const code = (text, color) => div().id(own + "/" + color).max_h(260).overflow_y_scrollbar().p(8).rounded(8).border_1().border_color(t.border).bg(t.surface)
       .font_family("monospace").text_size(12).text_color(color === "error" ? t.blocked : t.foreground).child(text);
@@ -839,7 +847,7 @@ function turnRow(t, r, c, id) {
   // The last line always says what the agent is doing now.
   const last = r.details.at(-1), writing = last && !last.steps && last.partial;
   if (r.live && !writing) box.child(h_flex().gap(6).items_center().min_h(22).child(spinner(t, 13))
-    .child(c.halting() ? "Stopping…" : last?.steps?.at(-1).running ? last.steps.at(-1).title.split("\n")[0].slice(0, 120) : c.snapshot.state === "question" ? "Waiting for your answer…" : "Thinking…"));
+    .child(c.halting() ? "Stopping…" : last?.steps?.at(-1).running ? stepTitle(last.steps.at(-1)).slice(0, 120) : c.snapshot.state === "question" ? "Waiting for your answer…" : "Thinking…"));
   return box;
 }
 

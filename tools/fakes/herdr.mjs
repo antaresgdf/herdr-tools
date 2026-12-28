@@ -1,6 +1,6 @@
 // A stand-in for Herdr's "herdr" module in node tests: exec goes to the test.
 export const fake = (globalThis.__herdrFake ??= { exec: async () => ({ code: 0, stdout: "", stderr: "" }) });
-export const checking = () => false;
+export const checking = () => Boolean(fake.checking);
 export const exec = (command, args, options) => fake.exec(command, args, options);
 // Notifications and shared state, kept for the test to read.
 fake.notes ??= [];
@@ -37,12 +37,14 @@ export const openOverlay = (spec) => { fake.overlays.push(spec); return String(f
 fake.closed ??= [];
 export const closeOverlay = (id) => { fake.closed.push(id); return null; };
 // The rest of what the mods' view modules import: inert here.
-export const agents = () => [];
-export const terminals = () => [];
+export const agents = () => fake.agents ?? [];
+export const setAgentOrder = (addresses) => { fake.agentOrder = addresses; };
+export const layoutOptions = () => ({});
+export const terminals = () => fake.terminals ?? [];
 export const hc = async () => ({ code: 0, stdout: "", stderr: "" });
 export const layout = () => fake.layout ?? null;
 export const nextCommand = () => new Promise(() => {});
-export const readTextFile = async () => null;
+export const readTextFile = async (path) => fake.readTextFile ? fake.readTextFile(path) : null;
 export const watchFolder = (dir) => fake.watchFolder?.(dir) ?? Object.assign(new Promise(() => {}), { cancel() {} });
 // Herdr gives a mod a localStorage; here it lasts as long as the test's process.
 const stored = new Map();

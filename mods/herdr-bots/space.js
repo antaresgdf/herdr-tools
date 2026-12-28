@@ -8,6 +8,7 @@ import { feed, markTabs } from "./button.js";
 import { ChatView, conversation } from "./chat.js";
 import { cli } from "./cli.js";
 import { KEYS, MODS } from "./contracts.js";
+import { openingProjects } from "./open.js";
 import { tabName } from "./project.js";
 import { failure, KEYS as PANEL } from "./state.js";
 import { button, note, spinner } from "./ui.js";
@@ -52,6 +53,7 @@ export class SpaceChat extends ChatView {
     const free = own.filter(p => !entries[p.pane]);
     const pane = own.find(p => entries[p.pane]?.conversation === conversation) ?? free.find(p => p.focused) ?? (free.length === 1 ? free[0] : null);
     this.pane = pane?.pane;
+    if (pane) openingProjects.delete(conversation);
     if (!pane || entries[pane.pane]) return;
     const live = Object.entries(entries).filter(([id]) => own.some(p => p.pane === id));
     setShared(KEYS.botsProjects, { ...Object.fromEntries(live), [pane.pane]: { conversation, agent, status: null } });

@@ -1,9 +1,31 @@
 import "../../tools/fakes/hooks.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { fake } from "../../tools/fakes/herdr.mjs";
 import { railText } from "./usage.js";
 
 const { UsagePanel } = await import("./panel.js");
+const { default: HerdrAgents } = await import("./main.js");
+
+test("checking the settings view starts no background work, while a live view loads agents and clones", async () => {
+  const tasks = [];
+  const cx = { spawn(fn) { tasks.push(fn(this)); }, notify() {} };
+  fake.checking = true;
+  try {
+    const check = new HerdrAgents();
+    check.init({}, cx);
+    check.render(cx);
+    assert.equal(tasks.length, 0);
+  } finally {
+    fake.checking = false;
+  }
+  const live = new HerdrAgents();
+  live.init({}, cx);
+  await Promise.all(tasks);
+  assert.equal(tasks.length, 2);
+  assert.deepEqual(live.view.agents, []);
+  assert.equal(live.view.driftError, null);
+});
 
 test("the sidebar shows every window in group order, including saved windows after a failure", () => {
   const panel = new UsagePanel({}, null, false);
