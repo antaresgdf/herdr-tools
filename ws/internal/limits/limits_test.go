@@ -2,6 +2,7 @@ package limits
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -102,6 +103,61 @@ func TestClaudeExpiredSignInIsNotSent(t *testing.T) {
 	r := claudeAt(url, ClaudeCreds{AccessToken: "tok", ExpiresAt: now.Add(-time.Minute), Plan: "pro"}, nil).Fetch(context.Background())
 	if r.Code != CodeExpired || r.Plan != "pro" {
 		t.Fatalf("report = %+v", r)
+	}
+}
+
+func TestClaudePanelRenewsOnceAndUsesTheReturnedLimits(t *testing.T) {
+	url := serve(t, func(*http.Request) { t.Error("unexpected second usage request") }, 200, nil, "{}")
+	before := ClaudeCreds{AccessToken: "old", ExpiresAt: now, Plan: "pro", Account: "a"}
+	after := ClaudeCreds{AccessToken: "new", ExpiresAt: now.Add(time.Hour), Plan: "max", Account: "a"}
+	usage := `{"rate_limits":{"limits":[{"group":"session","percent":14,"percent_precise":13.2}]}}`
+	for _, tc := range []struct {
+		name, reply, code string
+		creds             ClaudeCreds
+		callErr, readErr  error
+	}{
+		{"renewed", usage, "", after, nil, nil},
+		{"still expired", usage, CodeExpired, before, nil, nil},
+		{"timed out", "", CodeExpired, before, context.DeadlineExceeded, nil},
+		{"unavailable", `{"rate_limits":null}`, CodeUnavailable, after, nil, nil},
+		{"switched", usage, CodeUnavailable, ClaudeCreds{Account: "b", ExpiresAt: after.ExpiresAt}, nil, nil},
+		{"signed out", usage, CodeSignedOut, ClaudeCreds{}, nil, errSignedOut},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := claudeAt(url, before, nil)
+			calls := 0
+			c.OnExpired = func(_ context.Context, result any) error {
+				calls++
+				c.Creds = func(context.Context) (ClaudeCreds, error) { return tc.creds, tc.readErr }
+				if tc.callErr != nil {
+					return tc.callErr
+				}
+				return json.Unmarshal([]byte(tc.reply), result)
+			}
+			r := c.Fetch(t.Context())
+			if calls != 1 || r.Code != tc.code || r.Account != AccountKey("claude", tc.creds.Account) || r.Plan != tc.creds.Plan {
+				t.Fatalf("calls = %d, report = %+v", calls, r)
+			}
+			if tc.code == "" {
+				if len(r.Windows) != 1 || r.Windows[0].UsedPercent != 13.2 {
+					t.Fatalf("windows = %+v", r.Windows)
+				}
+			} else if len(r.Windows) != 0 {
+				t.Fatalf("used unverified limits: %+v", r)
+			}
+		})
+	}
+}
+
+func TestOnlyExpiredPanelSignInsStartClaude(t *testing.T) {
+	if p, _ := ForBot("claude"); p.(*Claude).OnExpired != nil {
+		t.Fatal("bot checks must not start Claude Code")
+	}
+	for _, status := range []int{200, 401, 403, 429} {
+		url := serve(t, nil, status, nil, `{"limits":[{"group":"session","percent":1}]}`)
+		c := claudeAt(url, ClaudeCreds{AccessToken: "valid", ExpiresAt: now.Add(time.Hour)}, nil)
+		c.OnExpired = func(context.Context, any) error { t.Fatal("unexpected renewal"); return nil }
+		c.Fetch(t.Context())
 	}
 }
 

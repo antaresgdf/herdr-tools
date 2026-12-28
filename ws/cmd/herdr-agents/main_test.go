@@ -4,9 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 func runCLI(t *testing.T, args ...string) (int, string, string) {
@@ -111,6 +115,100 @@ func TestLimitsDetectWithoutSignIns(t *testing.T) {
 	}
 	if len(names) != 3 || names[0] != "claude" || names[1] != "codex" || names[2] != "opencode" {
 		t.Fatalf("providers = %v", names)
+	}
+}
+
+func usageCLI(t *testing.T, script string) *cli {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	shell := filepath.Join(home, "shell")
+	t.Setenv("SHELL", shell)
+	if err := os.WriteFile(shell, []byte("#!/bin/sh\nset -e\n"+script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	return &cli{cache: filepath.Join(home, "cache"), client: &http.Client{Timeout: 5 * time.Second}}
+}
+
+func TestClaudeUsageOnlySendsControlRequests(t *testing.T) {
+	c := usageCLI(t, `
+case "$*" in *" claude -p --input-format stream-json --output-format stream-json --verbose --no-session-persistence --strict-mcp-config --safe-mode") ;; *) exit 2;; esac
+read -r init
+case "$init" in *'"subtype":"initialize"'*'"type":"control_request"'*) ;; *) exit 3;; esac
+echo '{"type":"control_response","response":{"request_id":"1","subtype":"success","response":{}}}'
+read -r req
+case "$req" in *'"subtype":"get_usage"'*'"type":"control_request"'*) ;; *) exit 4;; esac
+echo '{"type":"control_response","response":{"request_id":"2","subtype":"success","response":{"rate_limits":{"limits":[]}}}}'
+if read -r extra; then exit 5; fi
+touch finished
+`)
+	var reply struct {
+		Limits json.RawMessage `json:"rate_limits"`
+	}
+	if err := c.claudeUsage(t.Context(), &reply); err != nil || string(reply.Limits) != `{"limits":[]}` {
+		t.Fatalf("reply = %s, err = %v", reply.Limits, err)
+	}
+	if _, err := os.Stat(filepath.Join(os.Getenv("HOME"), "finished")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestClaudeUsageFailures(t *testing.T) {
+	t.Run("canceled before start", func(t *testing.T) {
+		c := usageCLI(t, "touch started\nexec cat >/dev/null")
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		if err := c.claudeUsage(ctx, nil); !errors.Is(err, context.Canceled) {
+			t.Fatalf("error = %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(os.Getenv("HOME"), "started")); !os.IsNotExist(err) {
+			t.Fatalf("canceled request started Claude: %v", err)
+		}
+	})
+	t.Run("missing", func(t *testing.T) {
+		c := usageCLI(t, "exit 127")
+		if err := c.claudeUsage(t.Context(), nil); err == nil || !strings.Contains(err.Error(), "not installed") {
+			t.Fatalf("error = %v", err)
+		}
+	})
+	t.Run("private output", func(t *testing.T) {
+		c := usageCLI(t, `echo private >&2
+echo '{"type":"result","is_error":true,"result":"private"}'`)
+		if err := c.claudeUsage(t.Context(), nil); err == nil || strings.Contains(err.Error(), "private") {
+			t.Fatalf("error = %v", err)
+		}
+	})
+	t.Run("timeout", func(t *testing.T) {
+		c := usageCLI(t, "exec cat >/dev/null")
+		c.client.Timeout = 100 * time.Millisecond
+		if err := c.claudeUsage(t.Context(), nil); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("error = %v", err)
+		}
+	})
+}
+
+func TestConcurrentPanelsOnlyStartClaudeOnce(t *testing.T) {
+	c := usageCLI(t, "touch started\nexec cat >/dev/null")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- c.claudeUsage(ctx, nil) }()
+	for {
+		if _, err := os.Stat(filepath.Join(os.Getenv("HOME"), "started")); err == nil {
+			break
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("first check exited early: %v", err)
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	if err := c.claudeUsage(ctx, nil); err == nil || !strings.Contains(err.Error(), "another panel") {
+		t.Errorf("second check = %v", err)
+	}
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("first check = %v", err)
 	}
 }
 

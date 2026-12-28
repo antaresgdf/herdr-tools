@@ -310,7 +310,7 @@ export class Dialog {
   }
 
   remove(cx) {
-    const { args, rule, disconnect, discard } = this.confirm;
+    const { args, bot, disconnect, discard } = this.confirm;
     if (discard) {
       this.confirm = null;
       return this.compose(null);
@@ -318,14 +318,14 @@ export class Dialog {
     if (disconnect) return this.telegram(cx, disconnect);
     const snapshot = this.snapshot;
     this.action(cx, "remove", async cx => {
-      if (!rule && /** @type {any} */ (shared("code.panel"))?.bot) setShared("code.panel", null);
+      if (bot && /** @type {any} */ (shared("code.panel"))?.bot) setShared("code.panel", null);
       try { await cli(...args); }
       catch (e) {
-        if (!rule && (e.message === gone || /UUID does not match/.test(e.message))) return this.leave();
-        throw e;
+        if (!bot || (e.message !== gone && !/UUID does not match/.test(e.message))) throw e;
       }
-      if (!rule) {
-        if (snapshot) closeTerminals(snapshot.active, snapshot.id);
+      if (bot) {
+        closeTerminals(snapshot?.id === bot ? snapshot.active : [], bot);
+        await feed.chat?.closeConversations(bot);
         return this.leave();
       }
       this.confirm = this.rule = null;

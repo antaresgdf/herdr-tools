@@ -274,7 +274,7 @@ The module's second command, for the [`herdr-agents`](../docs/agents.md) mod. Pr
 | Command | What it does |
 |---|---|
 | `herdr-agents limits detect` | The agents it can ask (`claude`, `codex`, `opencode`) and whether each keeps a sign-in with plan limits here; no network |
-| `herdr-agents limits -providers LIST` | Plan limits: windows (`5h`, `7d`…), percentage, reset time. The agents' tokens are only read; a provider error is the report's `code` field, not the exit code |
+| `herdr-agents limits -providers LIST` | Plan windows (`5h`, `7d`…), percentage and reset time. If Claude access expires, asks Claude Code for `get_usage` so it can renew access. Provider errors appear in the report's `code` field |
 | `herdr-agents tokens [-days 90] [-cost=false]` | Claude Code and Codex tokens by day, model and folder from the transcripts, with an incremental cache; cost at LiteLLM prices |
 | `herdr-agents sessions list [-limit 50]` | Conversations with Claude Code and Codex, newest first: `open` in a terminal, `maybe` open, `closed`; and whether the hook is on |
 | `herdr-agents sessions hook -agent KEY on\|off` | Adds the [session hook](../docs/agents.md#where-the-data-comes-from) to the settings of `claude` or `codex` or removes it; the rest of the file stays |

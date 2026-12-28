@@ -18,6 +18,10 @@ test("the sidebar shows every window in group order, including saved windows aft
   assert.equal(railText({ windows }), "14·41");
   const saved = [{ name: "Extra", group: "extra", used_percent: 40 }, ...windows];
   assert.deepEqual(rows({ code: "network", windows: saved }), ["5h", "7d", "7d Fable", "Extra"]);
+  panel.windowRow = (_t, _id, tip, _w, _now, _lead, marked) => ({ tip, marked });
+  const pending = rows({ provider: "claude", code: "expired", windows, fetched_at: "2026-12-10T12:00:00Z" });
+  assert.deepEqual(pending.map((row) => row.marked), [true, false, false]);
+  assert.match(pending[0].tip, /Sign-in expired: start the agent · Last updated/);
   panel.row = (_t, _id, tip) => ({ tip, child() { return this; } });
   assert.deepEqual(rows({ code: "network", windows: [] }).map((row) => row.tip), ["Claude Code\nOffline"]);
 });

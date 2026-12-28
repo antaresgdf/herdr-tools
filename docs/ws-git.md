@@ -22,6 +22,10 @@ The mod used to be called `multirepo`: if a `multirepo` folder is left in `~/.co
   in History too. On another machine it refreshes every 10 seconds. Buttons History, Fetch, Pull, Push; in the
   header Refresh, Open task… and, in a task, Remove task…. A click on a repository opens its screen; the terminal
   button in the row opens a terminal in its folder.
+  - `↓2` means the current branch lacks two commits from its upstream. `base ↓3` counts missing commits
+    from the base separately. When the base is the upstream, only `↓` appears. Hover to see the branch name.
+  - **Fetch** updates the local references to remote branches. **History → Incoming** lists each missing commit
+    once and refreshes when Fetch finishes, even if you opened it during the fetch.
 - **Repository screen** (`repo.js`), tabs:
   - Changes: Staged / Changes / Conflicts, stage and unstage one file or all, discard with confirmation
     (lists the files; untracked files are deleted), commit of the staged changes. A click on a file opens its

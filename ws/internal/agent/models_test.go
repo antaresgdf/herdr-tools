@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -221,6 +222,63 @@ func TestModelFailures(t *testing.T) {
 			got := s.FetchModels(ctx, dir)
 			if got.Code != tc.code || !strings.Contains(got.Error, tc.detail) || len(got.Models) != 0 {
 				t.Fatalf("got %+v, want %s %q", got, tc.code, tc.detail)
+			}
+		})
+	}
+}
+
+func TestClaudeUsageLetsARenewalFinish(t *testing.T) {
+	// Claude Code gets the end of its input as the deadline passes and saves the new sign-in after that.
+	slow := `
+read -r init
+echo '{"type":"control_response","response":{"request_id":"1","subtype":"success","response":{}}}'
+read -r usage
+: > started
+if read -r extra; then exit 1; fi
+sleep 0.3
+: > saved
+`
+	for _, tc := range []struct {
+		name, script string
+		grace        time.Duration
+		saved        bool
+	}{
+		{"saves", slow, 10 * time.Second, true},
+		{"hangs", slow + "exec sleep 30", time.Second, true},
+		{"never saves", "read -r init\n: > started\nexec sleep 30", 100 * time.Millisecond, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("SHELL", filepath.Join(home, "shell"))
+			if err := os.WriteFile(os.Getenv("SHELL"), []byte("#!/bin/sh\nset -e\n"+tc.script), 0700); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			done := make(chan error, 1)
+			go func() { done <- ClaudeUsage(ctx, tc.grace, home, nil) }()
+			for {
+				if _, err := os.Stat(filepath.Join(home, "started")); err == nil {
+					break
+				}
+				select {
+				case err := <-done:
+					t.Fatalf("exited early: %v", err)
+				case <-time.After(10 * time.Millisecond):
+				}
+			}
+			cancel()
+			select {
+			case err := <-done:
+				if !errors.Is(err, context.Canceled) {
+					t.Fatal(err)
+				}
+			case <-time.After(20 * time.Second):
+				t.Fatal("not killed after the grace")
+			}
+			if _, err := os.Stat(filepath.Join(home, "saved")); (err == nil) != tc.saved {
+				t.Fatalf("saved: %v", err)
 			}
 		})
 	}

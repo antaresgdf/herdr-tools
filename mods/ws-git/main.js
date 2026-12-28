@@ -35,7 +35,7 @@ import { LogIn } from "./login.js";
 import { UpdateMachine } from "./update.js";
 import { machineOfCommand } from "./machineupdate.js";
 import { DiffTab } from "./difftab.js";
-import { button, iconButton, checkbox, spinner, note, EDGE, LIST, ROW, BOX } from "./ui.js";
+import { button, iconButton, checkbox, spinner, note, plural, EDGE, LIST, ROW, BOX } from "./ui.js";
 import { BLOCKS, KEYS } from "./contracts.js";
 import { findNode } from "./area.js";
 import { onMain, spaceFocus } from "./navigation.js";
@@ -348,7 +348,7 @@ export default class WsTasks extends View {
         notify({ title: `ws ${name} in ${[on, dir].filter(Boolean).join(":")}`, body: output.filter((l) => l.error).map((l) => l.text).join("\n"), level: "error" });
       }
       this.busy = null;
-      this.refresh(cx);
+      await this.showDisk(cx);
     });
   }
 
@@ -426,7 +426,8 @@ export default class WsTasks extends View {
               .child(h_flex().gap(8).items_center()
                 .child(div().flex_1().min_w(0).truncate().text_size(12.5).child(s.repo))
                 .when(Boolean(s.error), (el) => el.child(badge("error", t.blocked, s.error)))
-                .when(!s.error && s.base_behind > 0, (el) => el.child(badge(`behind ${s.base_behind}`, t.blocked, `${s.base} has ${s.base_behind} commits this branch lacks`)))
+                .when(!s.error && s.behind > 0, (el) => el.child(badge(`↓${s.behind}`, t.blocked, `${s.upstream} has ${plural(s.behind, "commit")} this branch lacks`)))
+                .when(!s.error && s.base !== s.upstream && s.base_behind > 0, (el) => el.child(badge(`base ↓${s.base_behind}`, t.blocked, `${s.base} has ${plural(s.base_behind, "commit")} this branch lacks`)))
                 .when(!s.error && s.unpushed > 0, (el) => el.child(badge(`↑${s.unpushed}`, t.working, `${s.unpushed} commits for ws push`)))
                 .when(!s.error && changes > 0, (el) => el.child(badge(`●${changes}`, t.working, `${s.changed} changed, ${s.untracked} untracked files`)))
                 .when(!s.error && Boolean(s.unborn), (el) => el.child(badge("no commits", t.dim, "No commits yet. Tasks branch from the first commit: commit here, or make an empty one in Repositories…")))

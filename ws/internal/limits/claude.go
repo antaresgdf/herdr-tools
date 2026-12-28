@@ -38,6 +38,8 @@ type Claude struct {
 	// Present tells whether a sign-in is kept here, without reading its secret.
 	Present func(ctx context.Context) bool
 	Now     func() time.Time
+	// OnExpired runs Claude Code's get_usage for the panel only.
+	OnExpired func(ctx context.Context, result any) error
 }
 
 // NewClaude reads the sign-in where Claude Code keeps it on this system.
@@ -88,6 +90,9 @@ func (c *Claude) Fetch(ctx context.Context) Report {
 	case err != nil:
 		return failure("claude", now, CodeSignedOut, err)
 	case !creds.ExpiresAt.IsZero() && !creds.ExpiresAt.After(now):
+		if c.OnExpired != nil {
+			return c.renew(ctx, creds)
+		}
 		r := failure("claude", now, CodeExpired, errors.New("the Claude Code sign-in expired: it renews when claude runs"))
 		r.Plan = creds.Plan
 		return r
@@ -99,6 +104,40 @@ func (c *Claude) Fetch(ctx context.Context) Report {
 		bad.Account = AccountKey("claude", creds.Account) // a refusal is still of this account
 		return *bad
 	}
+	return u.report(creds, now)
+}
+
+// Claude Code owns renewal. Its answer already includes the usage response.
+func (c *Claude) renew(ctx context.Context, before ClaudeCreds) Report {
+	var reply struct {
+		RateLimits *claudeUsage `json:"rate_limits"`
+	}
+	err := c.OnExpired(ctx, &reply)
+	creds, readErr := c.Creds(ctx)
+	now := c.Now()
+	if readErr != nil {
+		return failure("claude", now, CodeSignedOut, readErr)
+	}
+	code := CodeUnavailable
+	switch {
+	case creds.Account != before.Account:
+		err = errors.New("Claude Code account changed while reading limits")
+	case !creds.ExpiresAt.After(now):
+		code = CodeExpired
+		if err == nil {
+			err = errors.New("Claude Code could not renew the expired sign-in")
+		}
+	case err == nil && reply.RateLimits != nil:
+		return reply.RateLimits.report(creds, now)
+	case err == nil:
+		err = errors.New("Claude Code returned no plan limits")
+	}
+	r := failure("claude", now, code, err)
+	r.Plan, r.Account = creds.Plan, AccountKey("claude", creds.Account)
+	return r
+}
+
+func (u claudeUsage) report(creds ClaudeCreds, now time.Time) Report {
 	if u.Limits == nil {
 		r := failure("claude", now, CodeFormat, errors.New("Claude's answer has no list of limits"))
 		r.Plan = creds.Plan

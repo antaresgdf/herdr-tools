@@ -1,7 +1,6 @@
 // Package limits reads how much of their plan limits the person has used in
 // the coding agents: the same numbers those agents show, asked of the
-// providers with the agents' own sign-in. Tokens are only read, never
-// refreshed: refreshing would rotate them under the running agents. All lists
+// providers with the agents' own sign-in. Only the agents renew tokens. All lists
 // the agents this package knows; a new one is a Provider added there.
 package limits
 
@@ -30,6 +29,7 @@ const (
 	CodeRateLimited = "rate_limited" // asked too often; see RetryAfter
 	CodeHTTP        = "http"         // any other provider answer
 	CodeNetwork     = "network"      // the provider could not be reached
+	CodeUnavailable = "unavailable"  // the agent could not supply limits
 	CodeFormat      = "format"       // the answer was not what this client knows
 )
 

@@ -11,7 +11,7 @@ const modules = {
   herdr: `export const hc = () => {}, terminals = () => [], window = () => ({ visible:f.visible, platform:"macos" }),
     layout = () => ({id:"main-stack",active:"bot-area",children:[{id:"bot-area",active:f.view}]}),
     readTextFile = path => f.read(path), pickFiles = async () => f.picked, knownAgents = async () => f.known;`,
-  "gpui-kit": "export const div = f.element, image = f.element, svg = f.element;",
+  "gpui-kit": "export const div = f.element, image = path => { f.images.push(path); return f.element(); }, svg = f.element;",
   "gpui-base": `export const v_flex = f.element, h_flex = f.element, TextView = { markdown: (_, text) => f.element().child(text) };
   export const Textarea = { new: f.element }, Popover = { new: f.element };
   export const Scrollbar = { vertical: id => { f.bars.push(id); return f.element(); } };
@@ -21,7 +21,7 @@ const modules = {
   import { InputState as Base } from "${new URL("../../tools/fakes/gpui-base.mjs", import.meta.url)}";
   export class InputState extends Base {
     release() { this.closed=true; }
-    on(key, fn) { if (key === "change") this.change = fn; }
+    on(key, fn) { if (key === "change" || key === "paste_other") this[key] = fn; }
     set_value(text) { super.set_value(text); this.change?.({}, {notify(){}}); }
   }
   export const TextareaState = InputState;`,
@@ -35,8 +35,10 @@ fake.element = () => {
     if (key === "child" && fake.scrollers.includes(id)) fake.rows.push(ids.get(value));
     if (key === "when" && value) fn(el);
     if (key === "on_click") fake.clicks.set(id, value);
+    if (key === "on_action") fake.actions.set(value, fn);
     if (key === "min_h" && id?.startsWith("feed-")) fake.feedMin = value;
     if (key === "overflow_y_scroll") fake.scrollers.push(id);
+    if (key === "h") fake.heights.set(id, value);
     if (key === "on_size_change") fake.sizes.set(id, value);
     if (key === "on_scroll_wheel") fake.wheels.set(id, value);
     if (key === "on_mouse_down") fake.presses.set(id, fn);
@@ -76,7 +78,12 @@ function setup(handler = () => ok({})) {
   feed.unread.clear();
   fake.exec = async (cmd, args) => {
     if (args.at(-1) === "version") return ok(fixture("version"));
-    const flags = cmd === "sh" ? args.slice(4) : [cmd, ...args];
+    let flags = [cmd, ...args];
+    if (cmd === "sh") {
+      if (args[2] === "paste-image") flags = ["paste-image"];
+      else if (args[2] === "preview-image") flags = ["preview-image", args.at(-1)];
+      else flags = args.slice(4);
+    }
     calls.push(flags);
     return handler(flags);
   };
@@ -88,11 +95,14 @@ function setup(handler = () => ok({})) {
 
 function draw(c) {
   fake.text = [];
+  fake.images = [];
   fake.bars = [];
   fake.scrollers = [];
   fake.rows = [];
   fake.feedMin = undefined;
   fake.clicks = new Map();
+  fake.actions = new Map();
+  fake.heights = new Map();
   fake.sizes = new Map();
   fake.wheels = new Map();
   fake.presses = new Map();
@@ -115,6 +125,69 @@ test("reply files open and reveal their own run paths, removed files have no act
   c.events[0].filesUnavailable = true;
   assert.ok(draw(c).some(t => t.includes("report.pdf") && t.includes("removed")));
   assert.ok(!fake.clicks.has(path) && !fake.clicks.has("reveal-" + path));
+});
+
+test("history previews open their original attachments and release only temporary copies", async () => {
+  let seq = 0;
+  const { c, calls } = setup(([cmd]) => cmd === "preview-image" ? { code: 0, stdout: "image-" + ++seq + ".png" } : ok({}));
+  const chat = new Chat(cx);
+  chat.conversations.set(c.id, c);
+  c.events = [
+    { event: "message", author: "owner", pos: "p1", run: "R", text: "", files: ["1/shot.PNG", "2/shot.PNG"] },
+    { event: "message_added", pos: "p2", run: "R", added: "S", text: "Look", files: ["another.jpg"] },
+    { event: "final", pos: "p3", run: "R", text: "", files: ["attempt-2/image.webp"] },
+  ];
+  const paths = ["R/input/1/shot.PNG", "R/input/2/shot.PNG", "S/input/another.jpg", "R/files/attempt-2/image.webp"]
+    .map(p => "/Users/me/.local/share/herdr-bots/state/runs/" + p);
+  draw(c);
+  const tiles = () => paths.map(p => fake.heights.get("preview-" + p));
+  const reserved = tiles();
+  assert.ok(reserved.every(h => h > 0), "the feed keeps room for an image before it loads");
+  for (const path of paths) {
+    const load = fake.sizes.get("preview-" + path);
+    load({}, cx);
+    load({}, cx);
+  }
+  await flush();
+  assert.deepEqual(calls, paths.map(p => ["preview-image", p]));
+  const previews = paths.map((_, i) => "data/herdr-bots/previews/image-" + (i + 1) + ".png");
+  assert.ok(draw(c).includes("Look"));
+  assert.deepEqual(fake.images, previews);
+  assert.deepEqual(tiles(), reserved, "a loaded image does not move the text under it");
+  fake.clicks.get("preview-" + paths[1])({}, cx);
+  fake.clicks.get("reveal-" + paths[3])({}, cx);
+  await flush();
+  assert.deepEqual(calls.slice(-2), [["open", paths[1]], ["open", "-R", paths[3]]]);
+  c.events[0].filesUnavailable = true;
+  assert.ok(draw(c).includes("shot.PNG · File removed"));
+  assert.deepEqual(fake.images, previews.slice(2));
+  await chat.close();
+  assert.deepEqual(calls.at(-1), ["rm", "-f", ...previews.map(p => fake.appHome + "/" + p)]);
+});
+
+test("unreadable images stay open to a click and a late preview is discarded on close", async () => {
+  const late = Promise.withResolvers();
+  const { c, calls } = setup(([cmd, file]) => {
+    if (cmd !== "preview-image") return ok({});
+    if (file.endsWith("late.gif")) return late.promise;
+    throw new Error("unreadable");
+  });
+  const chat = new Chat(cx);
+  chat.conversations.set(c.id, c);
+  c.events = [{ event: "message", author: "owner", pos: "p1", run: "R", text: "", files: ["bad.jpg", "late.gif", "file.pdf", "../skip.png"] }];
+  draw(c);
+  for (const [id, load] of fake.sizes) if (id?.startsWith("preview-")) load({}, cx);
+  await flush();
+  assert.equal(calls.length, 2);
+  const reserved = fake.heights.get("preview-" + calls[0][1]);
+  assert.ok(draw(c).includes("bad.jpg"));
+  assert.ok(reserved > 0 && fake.heights.get("preview-" + calls[0][1]) === reserved);
+  assert.ok(fake.clicks.has("preview-" + calls[0][1]));
+  assert.ok(!fake.sizes.has("preview-" + calls[0][1]));
+  await chat.close();
+  late.resolve({ code: 0, stdout: "late.gif" });
+  await flush();
+  assert.deepEqual(calls.slice(2), [["rm", "-f", fake.appHome + "/data/herdr-bots/previews/late.gif"]]);
 });
 
 test("Go command receipts and journal link one message", async () => {
@@ -766,6 +839,170 @@ test("files are attached once, sent by path and kept after a failure", async () 
   await flush();
   assert.ok(!calls.at(-1).includes("/tmp/b.txt"));
   assert.deepEqual(c.files, ["/tmp/b.txt"]);
+});
+
+test("Enter waits for the image and a retry uses the same private copy", async () => {
+  const paste = Promise.withResolvers();
+  let fail = true, messageId;
+  const { c, calls } = setup(args => {
+    if (args[0] === "paste-image") return paste.promise;
+    if (args[0] === "preview-image") return { code: 0, stdout: "preview.png" };
+    if (args[0] === "rm") return ok({});
+    if (args[0] === "chats") return ok({ through: "p2", events: [{ pos: "p2", event: {
+      event: "message", author: "owner", run: "S", messageId, text: "Look", files: ["image-1.png"],
+    } }] });
+    messageId = args[args.indexOf("-message-id") + 1];
+    return fail ? { code: 1, stderr: JSON.stringify({ error: { message: "disk full" } }) }
+      : ok({ conversation: "A", messageId });
+  });
+  const chat = new Chat(cx);
+  chat.conversations.set(c.id, c);
+  const enter = cx.keys.find(k => k.keystroke === "enter");
+  assert.equal(enter.context, "BotMessage > Input");
+  c.input.set_value("Look");
+  c.input.paste_other({}, cx);
+  assert.ok(draw(c).includes("Pasting image…"));
+  assert.ok(!fake.clicks.has("send"));
+  fake.actions.get(enter.action)({}, cx);
+  assert.deepEqual(calls, [["paste-image"]]);
+  paste.resolve({ code: 0, stdout: "image-1.png\n" });
+  await flush();
+  const path = fake.appHome + "/data/herdr-bots/clipboard/image-1.png";
+  assert.deepEqual(c.files, [path]);
+  draw(c);
+  assert.deepEqual(fake.images, ["data/herdr-bots/clipboard/image-1.png"]);
+  fake.actions.get(enter.action)({}, cx);
+  await flush();
+  assert.deepEqual(calls[1].slice(-4), ["-text", "Look", "-file", path]);
+  assert.deepEqual(c.files, [path]);
+  assert.equal(c.input.value(), "Look");
+  fail = false;
+  draw(c);
+  fake.clicks.get("retry-send")({}, cx);
+  await flush();
+  assert.deepEqual(calls.slice(2), [calls[1], ["rm", "-f", path]]);
+  assert.equal(c.images.size, 0);
+  assert.deepEqual(c.files, []);
+  assert.ok(draw(c).includes("image-1.png"));
+  fake.read = async () => JSON.stringify({ ...snap, through: "p2", revision: "D:02" });
+  await c.update(() => true);
+  draw(c);
+  fake.sizes.get("preview-/Users/me/.local/share/herdr-bots/state/runs/S/input/image-1.png")({}, cx);
+  await flush();
+  assert.equal(draw(c).filter(t => t === "Look").length, 1);
+  assert.deepEqual(fake.images, ["data/herdr-bots/previews/preview.png"]);
+  await chat.close();
+});
+
+test("overlapping pastes keep their order and skip failed reads", async () => {
+  const first = Promise.withResolvers(), second = Promise.withResolvers(), third = Promise.withResolvers();
+  const reads = [first, second, third];
+  const { c, calls } = setup(args => args[0] === "paste-image" ? reads.shift().promise
+    : ok({ conversation: "A", messageId: args[args.indexOf("-message-id") + 1] }));
+  for (let i = 0; i < 3; i++) c.input.paste_other({}, cx);
+  assert.equal(reads.length, 0);
+  third.resolve({ code: 0, stdout: "third.png" });
+  second.resolve({ code: 1, stderr: "Read failed" });
+  await flush();
+  c.send(cx);
+  assert.equal(calls.length, 3);
+  assert.deepEqual(c.files, []);
+  first.resolve({ code: 0, stdout: "first.png" });
+  await flush();
+  const dir = fake.appHome + "/data/herdr-bots/clipboard/";
+  assert.deepEqual(c.files, [dir + "first.png", dir + "third.png"]);
+  assert.equal(c.actionError, "Read failed");
+  c.send(cx);
+  await flush();
+  assert.deepEqual(calls[3].slice(-4), ["-file", dir + "first.png", "-file", dir + "third.png"]);
+});
+
+test("removing a pasted image cancels its retry and never deletes picked files", async () => {
+  let seq = 0;
+  const { c, calls } = setup(([cmd]) => {
+    if (cmd === "paste-image") return { code: 0, stdout: `image-${++seq}.png` };
+    return cmd === "rm" ? ok({}) : { code: 1, stderr: JSON.stringify({ error: { message: "failed" } }) };
+  });
+  attach(c, ["/tmp/original.png"]);
+  c.input.paste_other({}, cx);
+  c.input.paste_other({}, cx);
+  await flush();
+  const [original, a, b] = c.files;
+  assert.ok(a && b && a !== b);
+  c.send(cx);
+  await flush();
+  draw(c);
+  assert.ok(fake.clicks.has("retry-send"));
+  fake.clicks.get("drop-" + a)({}, cx);
+  fake.clicks.get("drop-" + original)({}, cx);
+  await flush();
+  assert.deepEqual(c.files, [b]);
+  assert.deepEqual(calls.filter(a => a[0] === "rm"), [["rm", "-f", a]]);
+  draw(c);
+  assert.ok(!fake.clicks.has("retry-send"));
+  assert.equal(fake.images.length, 1);
+});
+
+test("a failed paste preserves the draft and queue edits never read the clipboard", async () => {
+  const { c, calls } = setup(() => ({ code: 1, stderr: "No supported image on the clipboard." }));
+  c.input.set_value("Draft");
+  c.edit(cx, { messageId: "q", text: "Waiting" });
+  c.input.paste_other({}, cx);
+  assert.deepEqual(calls, []);
+  c.cancelEdit(cx);
+  c.input.paste_other({}, cx);
+  await flush();
+  assert.ok(draw(c).includes("No supported image on the clipboard."));
+  assert.equal(c.input.value(), "Draft");
+  assert.deepEqual(c.files, []);
+  assert.ok(fake.clicks.has("send"));
+});
+
+test("a paste belongs to its original chat, including when the view closes mid-read", async () => {
+  const paste = Promise.withResolvers();
+  const { c, calls } = setup(([cmd]) => cmd === "paste-image" ? paste.promise : ok({}));
+  const chat = new Chat(cx), other = new Conversation({ ...tab, conversation: "other" });
+  chat.conversations.set(c.id, c);
+  chat.conversations.set(other.id, other);
+  chat.current = c;
+  c.input.paste_other({}, cx);
+  chat.current = other;
+  paste.resolve({ code: 0, stdout: "first.png" });
+  await flush();
+  assert.equal(c.files.length, 1);
+  assert.deepEqual(other.files, []);
+  const [first] = c.files;
+  const second = Promise.withResolvers();
+  const exec = fake.exec;
+  fake.exec = (cmd, args) => cmd === "sh" ? second.promise : exec(cmd, args);
+  other.input.paste_other({}, cx);
+  await chat.close();
+  second.resolve({ code: 0, stdout: "second.png" });
+  await flush();
+  assert.deepEqual(calls.slice(1), [["rm", "-f", first], ["rm", "-f", first.replace("first", "second")]]);
+  assert.deepEqual(other.files, []);
+});
+
+test("closing a chat keeps an image until the pending send settles", async () => {
+  const sent = Promise.withResolvers();
+  const { c, calls } = setup(([cmd]) => {
+    if (cmd === "paste-image") return { code: 0, stdout: "shot.png" };
+    return cmd === "send" ? sent.promise : ok({});
+  });
+  const chat = new Chat(cx);
+  chat.conversations.set(c.id, c);
+  c.input.paste_other({}, cx);
+  await flush();
+  const [path] = c.files;
+  c.send(cx);
+  await flush();
+  draw(c);
+  assert.ok(!fake.clicks.has("drop-" + path));
+  await chat.close();
+  assert.deepEqual(calls.map(a => a[0]), ["paste-image", "send"]);
+  sent.resolve({ code: 1, stderr: JSON.stringify({ error: { message: "failed" } }) });
+  await flush();
+  assert.deepEqual(calls.slice(2), [["rm", "-f", path]]);
 });
 
 test("a queued message is edited in place and the draft returns", async () => {

@@ -14,10 +14,12 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
 
+	"herdr-tools/ws/internal/agent"
 	"herdr-tools/ws/internal/hcx"
 	"herdr-tools/ws/internal/limits"
 	"herdr-tools/ws/internal/pricing"
@@ -158,6 +160,12 @@ func (c *cli) limits(args []string) error {
 			_, _ = fmt.Fprintf(c.stderr, "herdr-agents: unknown provider %q (%s)\n", name, strings.Join(known, ", "))
 			return errUsage
 		}
+		if slices.Contains(providers, p) {
+			continue
+		}
+		if claude, ok := p.(*limits.Claude); ok {
+			claude.OnExpired = c.claudeUsage
+		}
 		providers = append(providers, p)
 	}
 	if len(providers) == 0 {
@@ -165,6 +173,38 @@ func (c *cli) limits(args []string) error {
 		return errUsage
 	}
 	return c.printJSON(map[string]any{"reports": limits.Fetch(c.ctx, providers)})
+}
+
+// claudeGrace is how long Claude Code may finish a renewal after the limits check gives up.
+const claudeGrace = 5 * time.Second
+
+// Only one panel on this machine may start Claude Code for limits at a time.
+func (c *cli) claudeUsage(ctx context.Context, result any) error {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(c.cache, 0700); err != nil {
+		return err
+	}
+	lock, err := os.Open(c.cache)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return errors.New("another panel is checking Claude Code limits")
+		}
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, c.client.Timeout)
+	defer cancel()
+	err = agent.ClaudeUsage(ctx, claudeGrace, home, result)
+	if errors.Is(err, agent.ErrNotInstalled) {
+		return errors.New("claude is not installed or not on PATH")
+	}
+	return err
 }
 
 func (c *cli) tokens(args []string) error {

@@ -227,9 +227,13 @@ for the permissions you give a bot.
 
 - They run programs: `git`, `sh`, `hc`, `open` (macOS) or `xdg-open` (Linux) and the release's CLIs. Installing
   the release also runs `curl` or `wget`, `tar`, `shasum` or `sha256sum`; the macOS Trash runs `osascript`.
+- Pasting an image into a [bot or project chat](docs/bots.md#write-to-the-bot) runs `osascript` on macOS,
+  `wl-paste` on Wayland or `xclip` on X11.
 - `herdr-agents` reads the Claude Code sign-in (Keychain on macOS, `~/.claude/.credentials.json` on Linux),
   the Codex sign-in (`~/.codex/auth.json`) and OpenCode's sign-ins (`opencode.db`) and with these tokens asks
-  `api.anthropic.com`, `chatgpt.com`, `opencode.ai`, `api.z.ai` and `open.bigmodel.cn` for the plan limits, as Orca does. It reads model prices from `raw.githubusercontent.com` (LiteLLM).
+  `api.anthropic.com`, `chatgpt.com`, `opencode.ai`, `api.z.ai` and `open.bigmodel.cn` for the plan limits. When Claude
+  access expires, it starts Claude Code to renew access and read limits without a chat message.
+  It reads model prices from `raw.githubusercontent.com` (LiteLLM).
   Details: [docs/agents.md](docs/agents.md).
 - With the switch under **Agent activity → Sessions** on, `herdr-agents` adds one `SessionStart` hook to
   `~/.claude/settings.json` or `~/.codex/hooks.json`. Codex notes its trust in `~/.codex/config.toml`.

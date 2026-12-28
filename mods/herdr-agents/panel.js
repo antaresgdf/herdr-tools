@@ -9,7 +9,7 @@ import { ActivityLog, expired, serial } from "./activity.js";
 import { settingsDialog } from "./catalog.js";
 import { fetchLimits, fetchMachineLimits, reachable } from "./cli.js";
 import { openActivity } from "./nav.js";
-import { FOUND, LIMITS, MACHINE_LIMITS, SETTINGS, byGroup, enabledProviders, hasPlanLimits, machineExtras, machineProviders, MACHINE_STALE_INTERVALS, percent, shownHere, problem, railLevel, railText, resetAt, usageSettings } from "./usage.js";
+import { FOUND, LIMITS, MACHINE_LIMITS, SETTINGS, byGroup, enabledProviders, hasPlanLimits, machineExtras, machineProviders, MACHINE_STALE_INTERVALS, percent, shownHere, problem, railLevel, railText, resetAt, savedClaude, usageSettings } from "./usage.js";
 import { levelColor, meter, programIcon, windowLine } from "./widgets.js";
 
 export const LOG_DIR = () => `${appHome()}/data/herdr-agents/activity`;
@@ -165,14 +165,14 @@ export class UsagePanel {
       return [this.row(t, id, tip).child(icon)
         .child(div().flex_1().truncate().text_color(issue || limits?.error ? t.blocked : t.dim).child(issue ?? (limits?.error ? "Could not read limits" : "Checking…")))];
     }
-    return windows.map((w, i) => this.windowRow(t, `${id}-${i}`, tip, w, now, i === 0 ? icon : div().w(13).flex_none()));
+    return windows.map((w, i) => this.windowRow(t, `${id}-${i}`, tip, w, now, i === 0 ? icon : div().w(13).flex_none(), i === 0 && savedClaude(report)));
   }
 
   // windowRow is one window: name, meter, percent and when it starts over.
-  windowRow(t, id, tip, w, now, lead) {
+  windowRow(t, id, tip, w, now, lead, saved) {
     return this.row(t, id, tip).gap(6)
       .child(lead)
-      .child(div().w(52).flex_none().truncate().child(w.name))
+      .child(div().w(52).flex_none().truncate().child(saved ? `* ${w.name}` : w.name))
       .child(div().flex_1().min_w(20).child(meter(t, w, 200, 4).w_full()))
       .child(div().w(30).flex_none().text_right().text_color(t.foreground).child(percent(w.used_percent)))
       .child(div().w(62).flex_none().text_right().truncate().text_color(t.dim).child(w.resets_at ? resetAt(w.resets_at, now) : ""));
@@ -181,7 +181,7 @@ export class UsagePanel {
   // railRows show each provider on the narrow rail as "13·8", colored by its closest limit.
   railRows(t, shown) {
     return shown.map(({ provider, report }) => h_flex().id(`agent-usage-rail-${provider.key}`).h(ROW).gap(4).items_center().justify_center()
-      .tooltip(report?.windows?.length ? report.windows.map((w) => `${w.name} ${percent(w.used_percent)}`).join("\n") : provider.name)
+      .tooltip(report?.windows?.length ? [...report.windows.map((w) => `${w.name} ${percent(w.used_percent)}`), ...(savedClaude(report) ? [problem(report)] : [])].join("\n") : provider.name)
       .child(programIcon(t, provider, 11))
       .child(div().text_size(10).text_color(report?.windows?.length ? levelColor(t, railLevel(report)) : t.dim).child(railText(report))));
   }

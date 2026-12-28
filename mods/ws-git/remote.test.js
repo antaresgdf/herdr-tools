@@ -39,6 +39,7 @@ const { Composition } = await import("./compose.js");
 const { NewSpace } = await import("./space.js");
 const { Nav } = await import("./history.js");
 const { commitProblem } = await import("./profiles.js");
+const { default: WsGit } = await import("./main.js");
 hooks.deregister();
 const { ws, wsCall, wsJSON, RUN_TIMEOUT } = await import("./ws.js");
 
@@ -501,8 +502,7 @@ test("a listing that comes after the path was typed over keeps the typed path; o
   assert.equal(dialog.listingBusy, false);
 });
 
-test("Repos reserves its measured width plus a 4px gap before Bots", async () => {
-  const { default: WsGit } = await import("./main.js");
+test("Repos reserves its measured width plus a 4px gap before Bots", () => {
   const button = Object.create(WsGit.prototype);
   herdr.ran = [];
   button.fitBlock(71.5);
@@ -519,8 +519,7 @@ test("the Repos block starts at 76px before measurement", () => {
 });
 
 // reposPanel is the Repos panel with its runs held back until the test answers them.
-async function reposPanel() {
-  const { default: WsGit } = await import("./main.js");
+function reposPanel() {
   const panel = Object.create(WsGit.prototype);
   const tasks = [], runs = [];
   const cx = { spawn: (fn) => { const p = fn(cx); tasks.push(p); return p; }, notify() {}, timer: { every() {} } };
@@ -540,10 +539,63 @@ async function reposPanel() {
   panel.initPanel(cx);
   return { panel, cx, runs, settle, at };
 }
-const report = (dir) => JSON.stringify({ dir, project: "shop", task: "", repos: [] });
+const report = (dir, repos = []) => JSON.stringify({ dir, project: "shop", task: "", repos });
+
+test("Repos shows incoming commits from the upstream and a distinct base after Fetch", async () => {
+  const { panel, cx, runs, settle, at } = reposPanel();
+  at("vps", "/shop");
+  await settle();
+  runs[0].answer(report("/shop"));
+  await settle();
+  panel.op("fetch", cx);
+  await settle();
+  runs[1].answer("api: fetched\n");
+  await settle();
+  const base = "origin/main", upstream = "origin/fix";
+  runs[2].answer(report("/shop", [
+    { repo: "api", base, upstream, behind: 2, base_behind: 0 },
+    { repo: "web", base, upstream, behind: 1, base_behind: 3 },
+    { repo: "app", base, upstream: base, behind: 4, base_behind: 4 },
+    { repo: "lib", base, base_behind: 5 },
+  ]));
+  await settle();
+  herdr.text = [];
+  herdr.tips = new Map();
+  at("vps", "/shop");
+  assert.deepEqual(herdr.text.filter((s) => s.includes("↓")), ["↓2", "↓1", "base ↓3", "↓4", "base ↓5"]);
+  assert.match(herdr.tips.get("ws-badge-↓2"), /origin\/fix/);
+  assert.match(herdr.tips.get("ws-badge-base ↓3"), /origin\/main/);
+  herdr.focused = null;
+});
+
+test("Fetch refreshes Incoming opened while it runs, even without a disk notification", async () => {
+  for (const machine of [null, "vps"]) {
+    const { panel, cx, runs, settle, at } = reposPanel();
+    at(machine, "/shop");
+    await settle();
+    runs[0].answer(report("/shop"));
+    await settle();
+    panel.op("fetch", cx);
+    await settle();
+    const history = { ...Nav.log(false), range: "incoming" };
+    panel.openNav(history, cx);
+    await settle();
+    runs[2].answer('{"commits":[]}');
+    await settle();
+    assert.deepEqual(history.data.commits, []);
+    if (!machine) panel.diskChanged(["/shop/api/.git/refs/remotes/origin/fix"], cx);
+    runs[1].answer("api: fetched\n");
+    await settle();
+    assert.deepEqual(runs[3].args, runs[2].args);
+    runs[3].answer('{"commits":[{"hash":"abc"}]}');
+    await settle();
+    assert.deepEqual(history.data.commits, [{ hash: "abc" }]);
+    herdr.focused = null;
+  }
+});
 
 test("a move to another machine drops the last place's report at once: no Push goes to the place left", async () => {
-  const { panel, cx, runs, settle, at } = await reposPanel();
+  const { panel, cx, runs, settle, at } = reposPanel();
   at(null, "/shop");
   await settle();
   runs[0].answer(report("/shop"));
@@ -568,7 +620,7 @@ test("a move to another machine drops the last place's report at once: no Push g
 });
 
 test("a status that comes after the move does not land on the same path of another machine", async () => {
-  const { panel, runs, settle, at } = await reposPanel();
+  const { panel, runs, settle, at } = reposPanel();
   at(null, "/shop");
   await settle();
   at("vps", "/shop");
@@ -583,7 +635,7 @@ test("a status that comes after the move does not land on the same path of anoth
 });
 
 test("a run that waited for a locked key opens the passphrase dialog, and runs again once it is unlocked", async () => {
-  const { panel, cx, runs, settle, at } = await reposPanel();
+  const { panel, cx, runs, settle, at } = reposPanel();
   at("vps", "/shop");
   await settle();
   runs[0].answer(report("/shop"));
@@ -665,7 +717,7 @@ test("the passphrase goes to herdr-tools through one local connection, and is in
 });
 
 test("what a push left behind prints is not the next place's; its failure is still said", async () => {
-  const { panel, cx, runs, settle, at } = await reposPanel();
+  const { panel, cx, runs, settle, at } = reposPanel();
   at("vps", "/shop");
   await settle();
   runs[0].answer(report("/shop"));

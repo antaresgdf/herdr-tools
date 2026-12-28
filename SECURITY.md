@@ -21,6 +21,14 @@ The mods run inside Herdr with your rights. Read this before you add the layout.
 `sha256sum`; the macOS Trash runs `osascript`. The Markdown preview runs the diagram renderer (merman) through
 `herdr-tools diagram` once you install it.
 
+**Chat images.** When you paste into a bot or project chat and the clipboard has no text, the mod
+reads the local clipboard with `osascript` on macOS, `wl-paste` on Wayland or `xclip` on X11. It stores the
+image in `data/herdr-bots/clipboard/` under Herdr's folder with mode `0600`. Removing the attachment or
+confirming delivery deletes this temporary file. A failed send keeps it for retry. To show thumbnails, the mod
+copies image attachments to `data/herdr-bots/previews/` with mode `0600`. Closing the chat view or deleting
+a bot in the panel removes its temporary copies from both folders. A crash or a live reload of the mod can
+leave files in either folder.
+
 **Files written outside Herdr's folder.**
 
 - `${XDG_DATA_HOME:-~/.local/share}/herdr-tools/` — the release, Node, language servers and the diagram renderer.
@@ -58,8 +66,9 @@ resuming it and after a crash. It copies nothing from there except the final ans
 on Linux `~/.claude/.credentials.json`), the Codex sign-in (`~/.codex/auth.json`) and OpenCode's sign-ins for
 OpenCode Go and the GLM Coding Plan (`~/.local/share/opencode/opencode.db`, opened read-only, or `auth.json`).
 It sends each token only to its own provider — `api.anthropic.com`, `chatgpt.com`, `opencode.ai`, `api.z.ai`
-or `open.bigmodel.cn` — to read the plan limits. It never refreshes or writes them, and
-it does not send an expired token.
+or `open.bigmodel.cn` — to read the plan limits. It does not write tokens or send a token known to be expired.
+When Claude access expires, `herdr-agents limits` starts Claude Code in safe mode and asks for `get_usage`.
+Claude Code handles renewal and saves its own credentials. The panel sends no chat message.
 
 `herdr-bots` uses the same Claude Code and Codex sign-ins for plan limits. It stores the optional Telegram
 token in macOS Keychain (`herdr-bots.telegram`, account = bot UUID) or in the bot's private state on Linux

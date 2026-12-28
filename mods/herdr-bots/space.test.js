@@ -7,6 +7,7 @@ import { chatTab, tabName } from "./project.js";
 import { notices, parseStatus, tabStates } from "./state.js";
 
 const { SpaceChat } = await import("./space.js");
+const { TextareaState } = await import("gpui-base");
 const { command, feed, markTabs, owner } = await import("./button.js");
 const { API } = await import("./tools.js");
 const flush = async () => { for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve)); };
@@ -31,7 +32,7 @@ function mount(handler = () => ({ bot: "P", name: "app", project: "/w/app", conv
     timer: { after(_ms, fn) { timers.push(fn); }, every() { return { cancel() {} }; } } };
   const view = new SpaceChat(cx);
   const draw = async () => { view.render({}, cx); for (const fn of timers.splice(0)) fn(cx); await flush(); };
-  return { view, calls, draw };
+  return { view, calls, draw, cx };
 }
 
 test("a new tab opens its own conversation and takes its pane", async () => {
@@ -48,6 +49,36 @@ test("a new tab opens its own conversation and takes its pane", async () => {
   assert.equal(view.host.active(), undefined);
   view.close();
   assert.equal(feed.projects.size, 0);
+});
+
+test("a project tab sends a pasted image without text to its own conversation", async t => {
+  let paste;
+  t.mock.method(TextareaState.prototype, "on", (event, fn) => { if (event === "paste_other") paste = fn; });
+  const { view, calls, draw, cx } = mount(args => args[0] === "send"
+    ? { conversation: id, messageId: args[args.indexOf("-message-id") + 1] }
+    : { bot: "P", name: "app", project: "/w/app", conversation: id });
+  await draw();
+  await draw();
+  const c = view.current, exec = fake.exec, removed = [];
+  fake.exec = async (cmd, args) => {
+    if (args[2] === "paste-image") return { code: 0, stdout: "shot.png" };
+    if (cmd === "rm") { removed.push(...args.slice(1)); return { code: 0 }; }
+    return exec(cmd, args);
+  };
+  c.snapshot = { state: "idle", diagnosis: { trusted: true } };
+  c.error = "";
+  paste({}, cx);
+  await flush();
+  const [path] = c.files;
+  assert.ok(path.endsWith("/shot.png"));
+  c.send(cx);
+  await flush();
+  const send = calls.find(args => args[0] === "send");
+  assert.deepEqual(send.slice(2, 6), ["-bot", "P", "-conversation", id]);
+  assert.deepEqual(send.slice(-4), ["-text", "", "-file", path]);
+  assert.deepEqual(removed, [path]);
+  assert.deepEqual(c.files, []);
+  await view.close();
 });
 
 test("the tab takes the chat's title once and never over the owner's name", async () => {

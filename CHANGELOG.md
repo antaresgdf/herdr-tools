@@ -6,6 +6,21 @@ version without a section here, and the GitHub release takes its notes from that
 
 ## [Unreleased]
 
+### Added
+
+- Paste screenshots into bot and project chats with ⌘V on macOS or Ctrl+V on Linux. Preview and remove
+  images before sending. Click a thumbnail in the chat history to open the full image.
+  Linux needs `wl-clipboard` on Wayland or `xclip` on X11.
+
+### Fixed
+
+- Enter sends the draft in bot and project chats even when the text field handles Enter as a newline.
+- The Limits panel asks Claude Code to renew expired access without starting a chat. If that fails, it says to
+  start the agent and tries again less often. A network failure does not make the wait for Claude longer. `*` marks
+  the last reading for the same account.
+- Repos shows how many commits the current branch lacks from its upstream and from a separate base.
+  History refreshes when Fetch finishes, even if you opened it during the fetch.
+
 ## [0.11.0] - 2026-12-21
 
 ### Added

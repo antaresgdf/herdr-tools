@@ -1,8 +1,9 @@
-import { div, svg } from "gpui-kit";
+import { div, image, svg } from "gpui-kit";
 import { h_flex, Popover, Scrollbar, ScrollHandle, TextareaState, TextView, v_flex } from "gpui-base";
-import { home, readTextFile, run, setShared, shared, spaces, window } from "herdr";
+import { exec, home, readTextFile, run, setShared, shared, spaces, window } from "herdr";
 import { activeChat, feed, owner, selectedChat, snapshotFile } from "./button.js";
 import { answer, botModels, cli, desktop, root, runDoctor, runFile } from "./cli.js";
+import { pasteImage, previewImage } from "./clipboard.js";
 import { attach, composer, queue } from "./composer.js";
 import { MODS } from "./contracts.js";
 import { onMain } from "./navigation.js";
@@ -45,6 +46,10 @@ const rowKey = r => r?.key ?? r?.pos;
 
 export class Conversation {
   files = [];
+  images = new Map();
+  previews = new Map();
+  pastes = [];
+  closed = false;
   pick = null;
   editing = null;
   picker = null;
@@ -60,6 +65,8 @@ export class Conversation {
   seen = null;
   draft = false;
   truncated = false;
+
+  get pasting() { return this.pastes.length > 0; }
 
   doctor(cx, fix = false) {
     if (this.checking) return;
@@ -82,6 +89,30 @@ export class Conversation {
     this.input.set_auto_grow(2, 12);
     this.input.on("focus", (_e, cx) => { this.typing = true; cx.notify(); });
     this.input.on("blur", (_e, cx) => { this.typing = false; cx.notify(); });
+    this.input.on("paste_other", (_e, cx) => {
+      if (this.editing || this.closed) return;
+      // Read the clipboard immediately, attach in paste order.
+      const paste = {};
+      this.pastes.push(paste);
+      this.actionError = "";
+      cx.notify();
+      cx.spawn(async cx => {
+        try {
+          const { path, preview } = await pasteImage();
+          if (this.closed) return this.removeImages([path]);
+          this.images.set(path, preview);
+          paste.path = path;
+        } catch (e) {
+          paste.path = null;
+          this.actionError = failure(e);
+        }
+        while (this.pastes[0]?.path !== undefined) {
+          const { path } = this.pastes.shift();
+          if (path) attach(this, [path]);
+        }
+        if (!this.closed) cx.notify();
+      });
+    });
     // Only the send button follows the text. Drawing the whole feed per key costs a long chat its frames.
     this.input.on("change", (_e, cx) => {
       this.version++;
@@ -208,9 +239,38 @@ export class Conversation {
     this.question = null;
   }
 
+  async removeFiles(files) {
+    this.files = this.files.filter(path => !files.includes(path));
+    if (this.retry?.files.some(path => files.includes(path))) {
+      this.retry = null;
+      this.sendError = "";
+    }
+    await this.removeImages(files.filter(path => this.images.delete(path)));
+  }
+
+  async removeImages(paths) {
+    if (!paths.length) return;
+    try {
+      const r = await exec("rm", ["-f", ...paths]);
+      if (r.code) this.actionError = "Could not remove the temporary image.";
+    } catch (e) { this.actionError = failure(e); }
+  }
+
+  loadPreview(path, cx) {
+    if (this.closed || this.previews.has(path)) return;
+    this.previews.set(path, null);
+    cx.spawn(async cx => {
+      const result = await previewImage(path).catch(() => null);
+      if (!result) return;
+      if (this.closed) return this.removeImages([result.path]);
+      this.previews.set(path, result);
+      cx.notify();
+    });
+  }
+
   send(cx, retry = false) {
     if (this.editing) return this.saveEdit(cx);
-    if (!this.enabled() || this.sending) return;
+    if (!this.enabled() || this.sending || this.pasting) return;
     const text = this.input.value(), files = [...this.files], { pick } = this;
     if (!retry && !text.trim() && !files.length) return;
     const same = this.retry && !this.retry.fresh && this.retry.text === text && this.retry.files.join("\0") === files.join("\0") && sameProfile(this.retry.pick, pick);
@@ -227,7 +287,7 @@ export class Conversation {
   deliver(cx, request) {
     // The owner's own message brings the feed to its end at once, not when the CLI answers.
     this.rejoin();
-    this.sending = true;
+    this.sending = request;
     this.sendError = this.actionError = "";
     cx.spawn(async cx => {
       const { text, files, pick, fresh, messageId } = request;
@@ -238,15 +298,16 @@ export class Conversation {
           throw new Error("Delivery unconfirmed");
         if (!this.events.some(e => e.messageId === messageId)) this.pending.set(messageId, { ...request, files: files.map(path => split(path)[1]), at: new Date().toISOString() });
         this.retry = null;
-        if (this.version === request.version && this.input.value() === text) this.input.set_value("");
-        if (!fresh) this.files = this.files.filter(path => !files.includes(path));
+        if (!this.closed && this.version === request.version && this.input.value() === text) this.input.set_value("");
+        if (!fresh) await this.removeFiles(files);
         if (sameProfile(this.pick, pick)) this.pick = null;
       } catch (e) {
         // A withdrawn message keeps its ID, so the same text needs a new one.
         this.retry = e.code === 4 ? null : request;
         this.sendError = e.code === 4 ? "This message was removed from the queue. Send it again as a new one." : failure(e);
       }
-      this.sending = false;
+      this.sending = null;
+      if (this.closed) return this.removeFiles([...this.images.keys()]);
       cx.notify();
     });
   }
@@ -416,7 +477,8 @@ export class ChatView {
   constructor(cx) {
     this.asking = cx.focus_handle();
     cx.bind_keys([
-      { context: "BotMessage", keystroke: "enter", action: "BotSend" },
+      // Match the textarea's Input so its own Enter binding does not insert a newline.
+      { context: "BotMessage > Input", keystroke: "enter", action: "BotSend" },
       { context: "BotMessage", keystroke: "shift-enter", action: "BotNewline" },
       { context: "BotMessage", keystroke: "escape", action: "BotStop" },
     ]);
@@ -428,12 +490,25 @@ export class ChatView {
 
   close() {
     this.timer?.cancel();
+    return this.closeConversations();
+  }
+
+  async closeConversations(owner = null) {
+    const cleanup = [];
     for (const c of this.conversations.values()) {
+      if (owner && c.tab.owner !== owner) continue;
+      this.conversations.delete(c.id);
+      if (this.current === c) this.current = null;
+      c.closed = true;
+      c.pastes.length = 0;
       c.clearQuestion();
       c.input.release();
       c.scroll.release();
       c.picker?.close();
+      cleanup.push(c.removeFiles([...c.images.keys()].filter(path => !c.sending?.files.includes(path))));
+      cleanup.push(c.removeImages([...c.previews.values()].filter(Boolean).map(p => p.path)));
     }
+    await Promise.all(cleanup);
   }
 
   reload(cx) {
@@ -513,8 +588,8 @@ export class Chat extends ChatView {
   }
 
   close() {
-    super.close();
     if (feed.chat === this) feed.chat = null;
+    return super.close();
   }
 
   render(t, cx) {
@@ -804,6 +879,16 @@ function attachments(t, r, c, folder, box) {
       try { await desktop(path, reveal); } catch (e) { c.actionError = failure(e); }
       cx.notify();
     });
+    if (/\.(png|jpe?g|gif|webp)$/i.test(name) && !file.startsWith("/") && !file.split("/").includes("..")) {
+      const src = c.previews.get(path)?.preview;
+      // One size before, after and without the image: the text around it must not move while previews load.
+      box.child(h_flex().id("preview-" + path).self_start().w(240).max_w("100%").h(160).flex_none().items_center().justify_center()
+        .overflow_hidden().rounded(6).border_1().border_color(t.border)
+        .role("button").accessibility_label("Open " + name).tooltip(name).cursor_pointer().on_click(open(false))
+        .when(!c.previews.has(path), el => el.on_size_change((_size, cx) => c.loadPreview(path, cx)))
+        .child(src ? image(src).max_w("100%").max_h(160) : note(t, name).min_w(0).px(8).truncate()));
+      if (folder === "input") continue;
+    }
     box.child(row().child(link(t, path, name, open(false)).flex_1())
       .when(folder === "files", el => el.child(button(t, "reveal-" + path, window().platform === "macos" ? "Show in Finder" : "Open folder", open(true)))));
   }
@@ -825,10 +910,12 @@ function message(t, r, c, latest) {
     return box;
   }
   if (r.event === "message") {
-    const bubble = v_flex().min_w(0).gap(6).px(13).py(9).rounded(12).border_1().border_color(t.border).bg(t.raised);
+    const bubble = v_flex().max_w("100%").min_w(0).gap(6).px(13).py(9).rounded(12).border_1().border_color(t.border).bg(t.raised);
     const fold = long(r.text) && !c.expanded.has(id), text = v_flex().min_w(0);
-    if (r.text) messageText(t, r, c, id, text);
-    bubble.child(fold ? div().max_h(176).overflow_hidden().child(text) : text);
+    if (r.text) {
+      messageText(t, r, c, id, text);
+      bubble.child(fold ? div().max_h(176).overflow_hidden().child(text) : text);
+    }
     if (long(r.text)) bubble.child(button(t, "fold-" + id, fold ? "Show full message" : "Show less", toggle(c, id)).self_end());
     attachments(t, r, c, "input", bubble);
     return v_flex().id("own-" + id).max_w("82%").self_end().items_end().gap(2).on_hover(hover(c, id)).when(!!r.sending, el => el.opacity(0.6))

@@ -21,7 +21,7 @@ export default class Bots extends View {
   }
 
   close() {
-    if (this.view instanceof ChatView) this.view.close();
+    if (this.view instanceof ChatView) return this.view.close();
     if (this.view instanceof Dialog) this.view.dispose();
     if (!(this.view instanceof Button)) return;
     for (const tab of botTabs()) if (tab.connect) cancelConnect(tab);

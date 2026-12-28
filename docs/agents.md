@@ -28,10 +28,9 @@ agents (Claude Code, Codex, OpenCode), an activity dashboard. The `herdr-agents`
 - **Limits block** under the agent list: a row per window — name, bar, percentage and when the window resets
   (`17:20` today, `Sun 07:00` in the coming days, `Dec 17` later). The provider's icon is on its first row.
   Other machines Herdr reaches are asked too, with their own `herdr-agents` and sign-ins, on the same schedule and
-  waits, for the providers turned on here (Usage settings list one signed in only on a machine, to turn it on);
-  a machine's report it has not renewed for three intervals is not shown: an account that shows already (here or from another machine; Claude Code and Codex name their account)
-  shows once, another one gets rows named "Claude Code · vps". A sign-in that names no account (OpenCode) shows
-  per machine.
+  waits, for the providers turned on here. Usage settings also list agents signed in only on another machine.
+  Reports from other machines expire after three intervals. Fresh limits appear once per account. Other
+  accounts get rows such as "Claude Code · vps". Sign-ins without an account ID (OpenCode) appear per machine.
   - Every window the provider reports gets a row, including per-model limits (`7d Fable`) and Extra.
   - The narrow panel shows the session and the fullest weekly window (`13·8`), colored by the window closest
     to its limit.
@@ -52,6 +51,10 @@ agents (Claude Code, Codex, OpenCode), an activity dashboard. The `herdr-agents`
   If Herdr knows neither the terminal's folder nor its session, it offers **Open a copy** for that agent's
   unlabelled sessions on this machine. The page shows 50 sessions. **Show more** adds 50.
 
+  In a Claude Code or Codex terminal, press Ctrl+V to paste a screenshot. A local agent reads the clipboard.
+  In a terminal on another machine, Herdr copies the image there and pastes its path.
+  [Project chats](bots.md#write-to-the-bot) show a thumbnail in the draft and in the sent message.
+
   To tell an open session from a closed one, turn on the switch of the agent under **Open sessions**, for each machine
   separately. See [below](#where-the-data-comes-from) what it does and where it can't help.
 
@@ -64,7 +67,9 @@ agents (Claude Code, Codex, OpenCode), an activity dashboard. The `herdr-agents`
   `other`), a model or plan (`scope`), the provider's word (`severity`) and an `active` flag.
   - Claude Code — the `limits[]` list of the `GET https://api.anthropic.com/api/oauth/usage` answer (all limits,
     per model too) and `extra_usage`, with the token from the Keychain (`Claude Code-credentials`, asked for without
-    its secret to detect it; on Linux `~/.claude/.credentials.json`).
+    its secret to detect it; on Linux `~/.claude/.credentials.json`). When the token expires, the panel asks
+    Claude Code for `get_usage` without sending a chat message. Claude Code can renew its own token. The panel
+    checks the account and expiry again and uses the returned limits without a second request.
   - Codex — `GET https://chatgpt.com/backend-api/wham/usage` with the token from `~/.codex/auth.json`. An API key
     has no plan limits.
   - OpenCode — its active sign-ins from `~/.local/share/opencode/opencode.db` (`$XDG_DATA_HOME`, `$OPENCODE_DB`),
@@ -73,9 +78,12 @@ agents (Claude Code, Codex, OpenCode), an activity dashboard. The `herdr-agents`
     `zhipuai-coding-plan`) — `GET https://api.z.ai/api/monitor/usage/quota/limit` (`open.bigmodel.cn`): `5h`,
     `7d`, `MCP`. With two plans, each window names its plan.
 
-  Orca does the same. Tokens are only read and never refreshed: a refresh would swap them under running agents.
-  An expired token is not sent. The block asks only while the window is visible, every 5 minutes by default; a
-  refusal (429, network) doubles the pause up to an hour and respects `Retry-After`. The pause is kept in shared
+  The block asks while the window is visible, every 5 minutes by default. HTTP 429 doubles the pause up to an
+  hour and the block also respects `Retry-After`. Network failures double the pause for Codex and OpenCode, but
+  not for Claude. After an unsuccessful renewal the pause for Claude grows to at most four intervals. The block
+  keeps the last Claude reading only if both account IDs are known and match. Hover over the reading
+  marked with `*` to see when it was fetched.
+  A fresh reading of that account from another machine shows beside it. The pause is kept in shared
   `agents.limits` and survives a Herdr restart; only reports in the old format are asked again at once. The agents
   found are kept in shared `agents.limits.found` and looked for again every 5 minutes, on **Refresh now** and when
   *Usage* opens.

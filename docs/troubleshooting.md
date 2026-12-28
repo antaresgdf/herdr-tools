@@ -163,12 +163,16 @@ fix for each one that loses no work. The finding table is in the [ws reference](
 
 ## Limits show an error or nothing
 
-- The agent is not signed in on this computer, or its token expired. `herdr-agents` only reads tokens and never
-  refreshes them: run the agent once so it refreshes its own sign-in.
+- **Sign-in expired: start the agent**: run the agent once on that machine and sign in if it asks. For Claude the
+  panel has already asked Claude Code to renew access, and that failed. Check the network and that `claude` is on
+  the login shell's PATH. The panel tries again after two to four intervals, or at once with **Refresh now**.
+  A `*` marks the last reading for the same account. Hover over it to see its timestamp.
+- If the agent is signed out, sign in on that machine.
 - An agent is missing from the block: only agents signed in here are on by default. Turn it on in
   **Agents settings → Usage**; `herdr-agents limits detect` shows what was found.
 - OpenCode shows "Sign-in refused": the provider refused the key OpenCode keeps (`opencode auth login` again).
-- After a refusal (`429`, network) the block waits longer each time, up to an hour, and respects `Retry-After`.
+- HTTP 429 increases the wait up to an hour. **Refresh now** also respects this wait and `Retry-After`.
+  A network error does not make the wait for Claude longer. Other agents wait longer after each failure.
 - Run the request by hand to see the provider's answer:
 
   ```sh

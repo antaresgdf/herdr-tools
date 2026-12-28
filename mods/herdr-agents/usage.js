@@ -21,6 +21,10 @@ const MAX_BACKOFF_MIN = 60;
 const REFUSED = new Set(["rate_limited", "network"]);
 // Answers that say nothing new about the plan: the last numbers stay on screen.
 const TRANSIENT = new Set([...REFUSED, "http", "cli"]);
+// Claude's answers without a refusal or new limits: the last reading of the same account stays, marked as saved.
+const unreadClaude = (r) => r.provider === "claude" && ["network", "expired", "unavailable"].includes(r.code);
+// A failed renewal waits up to 4 intervals: each try starts Claude Code, but a new sign-in should show soon.
+const MAX_RENEWAL_FAILURES = 2;
 
 // FOUND_TTL: how long the agents found stay true. Finding them reads the
 // sign-ins and asks the shell which agents are installed.
@@ -116,9 +120,14 @@ export const asking = (ask, now) => ({ failures: 0, refused: false, until: 0, ..
 // answered is a provider's ask after its answer. A refusal doubles the wait
 // and keeps Retry-After (0 or absent means none). Any other answer takes one
 // doubling back, so the asks return to the interval step by step instead of
-// running into the limit again at once.
+// running into the limit again at once. Claude's unread answers say nothing
+// about a refusal, so they keep the wait; a failed renewal raises it.
 export function answered(ask, report, now) {
   const failures = ask?.failures ?? 0;
+  if (unreadClaude(report)) {
+    const renewals = report.code === "expired" ? Math.min(failures + 1, MAX_RENEWAL_FAILURES) : 0;
+    return { at: now, failures: Math.max(failures, renewals), refused: false, until: 0 };
+  }
   if (REFUSED.has(report.code)) {
     return { at: now, failures: failures + 1, refused: true, until: now + Math.max(0, report.retry_after ?? 0) * 1000 };
   }
@@ -134,8 +143,10 @@ export function merged(last, fresh, enabled) {
     const before = last.find((r) => r.provider === key);
     const now = fresh.find((r) => r.provider === key);
     if (!now) return before ? [before] : [];
-    const other = now.account && before?.account && now.account !== before.account;
-    if (TRANSIENT.has(now.code) && before?.windows?.length && !other) {
+    const sameAccount = key === "claude"
+      ? now.account && now.account === before?.account
+      : !now.account || !before?.account || now.account === before.account;
+    if (sameAccount && (TRANSIENT.has(now.code) || unreadClaude(now)) && before?.windows?.length) {
       // The account stays too: other machines' limits are told apart by it.
       const account = now.account || before.account;
       return [{ ...now, plan: now.plan || before.plan, ...(account ? { account } : {}), windows: before.windows, fetched_at: before.fetched_at }];
@@ -203,11 +214,13 @@ export function slots(report) {
   return { session: fullest("session"), weekly: fullest("weekly") };
 }
 
+export const savedClaude = (report) => report?.provider === "claude" && report.code && report.windows?.length > 0;
+
 // railText is a provider's limits on the narrow rail: "13·8".
 export function railText(report) {
   const { session, weekly } = slots(report);
   const parts = [session, weekly].filter(Boolean).map((w) => String(Math.round(w.used_percent)));
-  return parts.length ? parts.join("·") : "–";
+  return parts.length ? (savedClaude(report) ? "*" : "") + parts.join("·") : "–";
 }
 
 // railLevel is the level of the window closest to its limit.
@@ -216,8 +229,14 @@ export function railLevel(report) {
   return (report?.windows ?? []).map(windowLevel).reduce((a, b) => (order.indexOf(b) > order.indexOf(a) ? b : a), "normal");
 }
 
-// problem words why a report has no numbers.
+// problem also dates the last successful reading when it is still shown.
 export function problem(report) {
+  const issue = reason(report);
+  if (!savedClaude(report) || !report.fetched_at) return issue;
+  return `${issue} · Last updated ${new Date(report.fetched_at).toLocaleString()}`;
+}
+
+function reason(report) {
   switch (report.code) {
     case undefined:
     case null:
@@ -225,6 +244,7 @@ export function problem(report) {
       return null;
     case "signed_out": return "Not signed in";
     case "expired": return "Sign-in expired: start the agent";
+    case "unavailable": return "Limits unavailable";
     case "unsupported": return "No plan limits";
     case "unauthorized": return "Sign-in refused: log in again";
     case "rate_limited": return "Asked too often: waiting";
@@ -245,16 +265,15 @@ export const MACHINE_STALE_INTERVALS = 3;
 
 // machineExtras are the limits of other machines to show beside this
 // computer's: [{machine, report}], only providers in keys and reports with
-// windows. An account whose limits show already, here or from another
-// machine, shows once (reports name it by account); one that could not be read
-// here (no windows) does not hide a machine's numbers. A sign-in that names no
-// account shows per machine.
+// windows. A saved Claude reading never hides a fresh one. Sign-ins with
+// no account show per machine.
 /**
  * @param {any[]} local @param {Record<string, { reports?: any[] }>} machines @param {string[]} reachable @param {string[]} keys
  * @param {number} [since] reports fetched before this time (ms) are stale and left out
  */
 export function machineExtras(local, machines, reachable, keys, since = -Infinity) {
-  const seen = new Set((local ?? []).filter((r) => r.account && r.windows?.length).map((r) => `${r.provider}\0${r.account}`));
+  const current = (r) => r.account && r.windows?.length && !savedClaude(r);
+  const seen = new Set((local ?? []).filter(current).map((r) => `${r.provider}\0${r.account}`));
   const out = [];
   for (const machine of [...reachable].sort()) {
     for (const report of machines?.[machine]?.reports ?? []) {
@@ -263,7 +282,7 @@ export function machineExtras(local, machines, reachable, keys, since = -Infinit
       if (report.account) {
         const key = `${report.provider}\0${report.account}`;
         if (seen.has(key)) continue;
-        seen.add(key);
+        if (current(report)) seen.add(key);
       }
       out.push({ machine, report });
     }

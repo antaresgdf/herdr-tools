@@ -72,7 +72,10 @@ and its own space with an agent in it.
   `open` or `xdg-open`. `herdr-agents` reads the Claude Code, Codex and OpenCode
   sign-ins to ask `api.anthropic.com`, `chatgpt.com`, `opencode.ai`, `api.z.ai`
   and `open.bigmodel.cn` for plan limits, and model prices from
-  `raw.githubusercontent.com`.
+  `raw.githubusercontent.com`. When Claude access expires, it starts Claude Code
+  to renew access and check limits without sending a chat message.
+- Pasting images in bot and project chats uses `osascript` on macOS, `wl-paste`
+  (from `wl-clipboard`) on Wayland or `xclip` on X11.
 - [keys.json](keys.json) holds [editor keys](docs/code.md#keys-in-the-editor)
   (`mod:code`), three global keys (⇧⌘E, ⇧⌘F, ⇧⌘M) and the [layout keys](docs/bots.md#home-chat-and-tabs)
   (`layout:herdr-ws`) for ⌘W, ⌘T, ⌘N, ⌃Tab, ⌃⇧Tab, ⇧⌘[ / ⇧⌘], ⌥⌘[ / ⌥⌘],

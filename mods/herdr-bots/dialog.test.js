@@ -20,7 +20,7 @@ const source = `
 registerHooks({ resolve(name, ctx, next) {
   if (name === "gpui-base") return { shortCircuit: true, url: "data:text/javascript," + encodeURIComponent(`
     export * from "${new URL("../../tools/fakes/gpui-base.mjs", import.meta.url)}";
-    export const ScrollHandle = { new: () => ({scroll_to_item() {}}) };`) };
+    export const ScrollHandle = { new: () => ({scroll_to_item() {}, release() {}}) };`) };
   return name === "herdr" ? { shortCircuit: true, url: "data:text/javascript," + encodeURIComponent(source) } : next(name, ctx);
 } });
 const { default: Bots } = await import("./main.js");
@@ -46,7 +46,7 @@ function respond(fn, models = () => ok({ models: [] })) {
   const calls = [];
   fake.exec = async (cmd, flags, opts) => {
     if (flags.at(-1) === "version") return ok(version);
-    const args = flags.slice(4);
+    const args = cmd === "rm" ? [cmd, ...flags] : flags.slice(4);
     if (flags[2] === "ws") return args[0] === "-C" ? models(args, opts) : ok(fixture("agents"));
     calls.push(args);
     return fn(args);
@@ -397,6 +397,39 @@ test("Delete bot closes its chat, run and worker tabs, leaving files and other c
   assert.doesNotMatch(JSON.stringify(fake.shared), /private text/);
   assert.deepEqual(fake.shared["bots.tabs"], [file, other]);
   assert.equal(fake.shared["bots.tab"], file.path);
+});
+
+test("only a completed bot deletion releases its open and hidden chats' temporary copies", async () => {
+  const { Chat, Conversation } = await import("./chat.js");
+  const { removal } = await import("./forms.js");
+  let busy = true;
+  const calls = respond(a => busy && a[0] === "rm" ? error("busy") : ok(a[0] === "show" ? bot : fixture("chats")));
+  const d = await dialog("overview");
+  const chat = new Chat({ ...cx, bind_keys() {} });
+  const open = new Conversation({ owner: bot.id, conversation: "a" });
+  const hidden = new Conversation({ owner: bot.id, conversation: "b" });
+  const other = new Conversation({ owner: "other", conversation: "a" });
+  for (const c of [open, hidden, other]) chat.conversations.set(c.id, c);
+  chat.current = open;
+  open.files = ["/picked.png", "/pasted.png"];
+  open.images.set("/pasted.png", "pasted.png");
+  hidden.previews.set("/source.png", { path: "/preview.png" });
+  other.files = ["/other.png"];
+  other.images.set("/other.png", "other.png");
+  d.confirm = removal(d.bot);
+  d.remove(cx);
+  await flush();
+  assert.equal(d.errors.remove, "busy");
+  assert.equal(chat.conversations.size, 3);
+  busy = false;
+  d.remove(cx);
+  await flush();
+  assert.deepEqual(calls.filter(a => a[1] === "-f"), [["rm", "-f", "/pasted.png"], ["rm", "-f", "/preview.png"]]);
+  assert.ok(open.closed && hidden.closed && !other.closed);
+  assert.equal(chat.current, null);
+  assert.deepEqual([...chat.conversations.keys()], [other.id]);
+  assert.deepEqual(other.files, ["/other.png"]);
+  await chat.close();
 });
 
 test("deletion pins the confirmation and a missing UUID closes the stale form", async () => {

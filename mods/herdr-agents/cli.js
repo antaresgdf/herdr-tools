@@ -4,6 +4,9 @@ import { knownAgents, machines, setShared, shared } from "herdr";
 import { tool } from "./env.js";
 import { FORMAT, FOUND, FOUND_TTL, LIMITS, MACHINE_LIMITS, SETTINGS, answered, asking, describe, enabledProviders, machineProviders, merged, toAsk, usageSettings } from "./usage.js";
 
+// Claude Code gets 20 s for the limits and 5 more to save a renewed sign-in: herdr-agents must outlive both.
+const LIMITS_TIMEOUT = 45_000;
+
 // cli runs herdr-agents on machine `on` (null: this computer) and resolves
 // with its JSON; rejects with its error.
 /** @param {string[]} args @param {{ on: string | null, timeout?: number }} options */
@@ -72,7 +75,7 @@ export function fetchLimits({ force = false } = {}) {
     let fresh;
     let error = null;
     try {
-      ({ reports: fresh } = await cli(["limits", "-providers", keys.join(",")], { on: null }));
+      ({ reports: fresh } = await cli(["limits", "-providers", keys.join(",")], { on: null, timeout: LIMITS_TIMEOUT }));
     } catch (e) {
       error = e.message;
       fresh = keys.map((provider) => ({ provider, windows: [], code: "cli", error: e.message }));
@@ -123,7 +126,7 @@ export function fetchMachineLimits({ force = false, detect = false } = {}) {
     setShared(MACHINE_LIMITS, claimed);
     const answers = await Promise.all(plan.map(async ([machine, due]) => {
       try {
-        return { machine, fresh: (await cli(["limits", "-providers", due.join(",")], { on: machine })).reports };
+        return { machine, fresh: (await cli(["limits", "-providers", due.join(",")], { on: machine, timeout: LIMITS_TIMEOUT })).reports };
       } catch (e) {
         return { machine, fresh: due.map((provider) => ({ provider, windows: [], code: "cli", error: e.message })) };
       }

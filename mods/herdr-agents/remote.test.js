@@ -40,9 +40,13 @@ test("an account's limits show once; other accounts and sign-ins that name none 
   const got = machineExtras(local, machines, ["vps", "box"], all).map(({ machine, report }) => `${report.provider}@${machine}`);
   assert.deepEqual(got, ["codex@box", "opencode@vps"], "box comes first by name; vps's codex is box's account; a machine Herdr no longer reaches shows nothing");
   assert.deepEqual(machineExtras(local, machines, ["vps", "box"], ["claude"]), [], "a provider turned off shows from no machine");
-  // A failure here keeps the account, so the machine's copy of it stays hidden.
-  const kept = merged(local, [{ provider: "claude", code: "rate_limited", windows: [] }], ["claude"]);
-  assert.equal(kept[0].account, "A");
+  // A saved reading here or on the first machine must not hide a fresh one.
+  for (const code of ["expired", "unavailable", "network", "rate_limited", "http", "cli"]) {
+    const saved = merged(local, [{ provider: "claude", account: "A", code, windows: [] }], ["claude"]);
+    assert.equal(saved[0].windows.length, 1);
+    assert.deepEqual(machineExtras(saved, machines, ["vps"], ["claude"]).map((e) => e.machine), ["vps"], code);
+    assert.deepEqual(machineExtras([], { box: { reports: saved }, vps: machines.vps }, ["box", "vps"], ["claude"]).map((e) => e.machine), ["box", "vps"], code);
+  }
   // One that could not be read here has no numbers to show: the machine's are not hidden by it.
   const unread = [{ provider: "claude", account: "A", code: "network", windows: [] }];
   assert.deepEqual(machineExtras(unread, machines, ["vps"], ["claude"]).map((e) => e.machine), ["vps"]);
@@ -73,7 +77,7 @@ test("tokens of other machines join this computer's, their folders named with th
   assert.deepEqual(got.machine_errors, ["vps: no cost estimate (offline)", "box: herdr-agents is not installed"]);
 });
 
-test("limits are read on every machine Herdr reaches, with the providers turned on, and a failure keeps the last reports", async () => {
+test("a failed remote CLI call cannot confirm the Claude account", async () => {
   const { fetchMachineLimits } = await import("./cli.js");
   herdr.machines = [{ name: null, layout: "ready" }, { name: "vps", layout: "ready" }, { name: "old", layout: "unavailable" }];
   herdr.shared["agents.limits.found"] = { at: Date.now(), providers: [{ key: "claude", signed_in: true }], error: null };
@@ -102,8 +106,8 @@ test("limits are read on every machine Herdr reaches, with the providers turned 
   fail = true;
   await fetchMachineLimits({ force: true });
   const vps = herdr.shared["agents.limits.machines"].vps;
-  assert.equal(vps.reports[0].account, "B", "a failure keeps the last numbers and account");
-  assert.deepEqual(vps.reports[0].windows, [{ name: "5h" }]);
+  assert.equal(vps.reports[0].account, undefined);
+  assert.deepEqual(vps.reports[0].windows, []);
   assert.equal(vps.reports[0].code, "cli");
   // Refused: a forced ask still waits.
   fail = false;

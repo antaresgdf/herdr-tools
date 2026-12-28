@@ -12,7 +12,7 @@ export function profileArgs({ agent, model = "", effort = "" }, prefix = "-") {
 export function removal(b, rule = null) {
   if (rule) return { title: `Delete “${rule.name}”?`, text: "Past runs will stay in the history.",
     args: ["automations rm", "-bot", b.id, rule.id], rule: rule.id };
-  return { title: `Delete ${b.name}?`, args: ["rm", "-bot", b.id, "-yes"],
+  return { title: `Delete ${b.name}?`, bot: b.id, args: ["rm", "-bot", b.id, "-yes"],
     text: `Stop this bot’s terminals, prechecks and tidy-up tasks. Move its home folder (${b.slug}) to the Trash. ` +
       "Permanently delete its private state, journal, file history, tidy and scratch folders, items, runs and attachments, " +
       "Inbox messages and read marks, cursors and token." };

@@ -25,8 +25,8 @@ export class SpaceChat extends ChatView {
   }
 
   close() {
-    super.close();
     feed.projects.delete(this);
+    return super.close();
   }
 
   // The same conversation always opens the same chat, also after a restart.

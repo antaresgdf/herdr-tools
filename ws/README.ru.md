@@ -270,7 +270,7 @@ Pi — `pi --mode json --no-session --no-extensions --no-mcp --no-context-files 
 | Команда | Что делает |
 |---|---|
 | `herdr-agents limits detect` | Агенты, которых он умеет спрашивать (`claude`, `codex`, `opencode`), и есть ли у каждого здесь вход с лимитами плана; без сети |
-| `herdr-agents limits -providers LIST` | Лимиты плана: окна (`5h`, `7d`…), процент, время сброса. Токены агентов только читаются; ошибка провайдера — поле `code` отчёта, не код выхода |
+| `herdr-agents limits -providers LIST` | Окна лимитов плана (`5h`, `7d`…), процент и время сброса. При истечении токена Claude запрашивает `get_usage` у Claude Code для продления доступа. Ошибки провайдера попадают в поле `code` отчёта |
 | `herdr-agents tokens [-days 90] [-cost=false]` | Токены Claude Code и Codex по дням, моделям и папкам из транскриптов, с инкрементальным кэшем; стоимость по ценам LiteLLM |
 | `herdr-agents sessions list [-limit 50]` | Разговоры с Claude Code и Codex, новые сверху: открыт в терминале (`open`), может быть открыт (`maybe`), закрыт (`closed`); и включён ли хук |
 | `herdr-agents sessions hook -agent KEY on\|off` | Добавляет [хук сессии](../docs/agents.ru.md#откуда-данные) в настройки `claude` или `codex` либо убирает его; остальное в файле не меняется |

@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type Model struct {
@@ -83,7 +84,7 @@ func (s Spec) FetchModels(ctx context.Context, dir string) ModelReport {
 	}
 	var models []Model
 	var stream *modelStream
-	err, exit, full := s.talk(ctx, dir, &log, func(s2 *modelStream) (err error) {
+	err, exit, full := s.talk(ctx, 0, dir, &log, func(s2 *modelStream) (err error) {
 		stream = s2
 		models, err = s.listModels(s2)
 		return err
@@ -135,7 +136,11 @@ func (s Spec) FetchModels(ctx context.Context, dir string) ModelReport {
 
 // talk runs the agent's protocol on its stdin and stdout until fn is done. It
 // returns fn's error, how the agent exited, and whether it printed too much.
-func (s Spec) talk(ctx context.Context, dir string, log io.Writer, fn func(*modelStream) error) (err, exit error, full bool) {
+// When ctx ends, the agent's input closes, and after grace it is killed.
+func (s Spec) talk(ctx context.Context, grace time.Duration, dir string, log io.Writer, fn func(*modelStream) error) (err, exit error, full bool) {
+	life, kill := context.WithCancel(context.WithoutCancel(ctx))
+	defer kill()
+	// Start honors cancellation immediately. RunGroup controls shutdown after that.
 	cmd := loginShell(ctx, s.probeArgs(s.modelArgs))
 	cmd.Dir = dir
 	in, err := cmd.StdinPipe()
@@ -146,9 +151,13 @@ func (s Spec) talk(ctx context.Context, dir string, log io.Writer, fn func(*mode
 	cmd.Stdout, cmd.Stderr = w, log
 	done := make(chan error, 1)
 	go func() {
-		done <- RunGroup(ctx, cmd)
+		done <- RunGroup(life, cmd)
 		w.Close()
 	}()
+	defer context.AfterFunc(ctx, func() {
+		in.Close()
+		time.AfterFunc(grace, kill)
+	})()
 	const limit = 4 << 20
 	r := &io.LimitedReader{R: out, N: limit}
 	scan := bufio.NewScanner(r)
@@ -163,11 +172,33 @@ func (s Spec) talk(ctx context.Context, dir string, log io.Writer, fn func(*mode
 // ErrNotInstalled says the agent's program is not on the login shell's PATH.
 var ErrNotInstalled = errors.New("not installed")
 
+// ClaudeUsage asks Claude Code for limits without sending a user message.
+// Claude Code may renew its sign-in for that. Killed before it saves the new
+// one, it would leave a used refresh token, so it has grace to finish after ctx ends.
+func ClaudeUsage(ctx context.Context, grace time.Duration, dir string, result any) error {
+	err, exit, full := claudeSpec().talk(ctx, grace, dir, io.Discard, func(s *modelStream) error {
+		if err := s.claudeCall("1", "initialize", &struct{}{}); err != nil {
+			return err
+		}
+		return s.claudeCall("2", "get_usage", result)
+	})
+	var ee *exec.ExitError
+	switch {
+	case err == nil && exit == nil && !full:
+		return nil
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case errors.As(exit, &ee) && ee.ExitCode() == 127:
+		return ErrNotInstalled
+	}
+	return errors.New("Claude Code could not read plan limits")
+}
+
 // CodexServer starts Codex's app-server and gives fn a way to call it.
 func CodexServer(ctx context.Context, dir string, fn func(call func(method string, params, result any) error) error) error {
 	s, _ := Lookup("codex")
 	var log modelLog
-	err, exit, full := s.talk(ctx, dir, &log, func(s *modelStream) error {
+	err, exit, full := s.talk(ctx, 0, dir, &log, func(s *modelStream) error {
 		if err := s.codexInit(); err != nil {
 			return err
 		}

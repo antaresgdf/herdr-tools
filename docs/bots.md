@@ -119,11 +119,21 @@ Point at a message to copy it or see its time. Long messages of yours fold. Earl
 | ⇧Enter | New line |
 | Esc, round button with an empty field | Stop the turn |
 | **+** or drag and drop | Attach files, up to 50 MiB each |
+| ⌘V on macOS, Ctrl+V on Linux | Paste text or attach an image from the clipboard |
 | Agent name | [Change the agent, model or effort](#agent-and-model) |
+
+Paste a screenshot into the message field in a bot chat or a [project chat](#chat-in-a-project-folder).
+Check the thumbnail, remove it with **×**, or send it with or without a caption. Paste again to add another image.
+Images up to 50 MiB each appear in the order you paste them.
+If the clipboard also contains text, the field pastes the text. On Linux, image paste needs `wl-clipboard`
+on Wayland or `xclip` on X11.
+
+The chat shows thumbnails of PNG, JPEG, GIF and WebP attachments in your messages and agent replies,
+including earlier messages while their files are available. Click a thumbnail to open the saved image.
 
 Bots copies attached files next to the run, so later edits to the originals don't reach the bot. The agent
 opens them by path. PNG, JPEG, GIF and WebP files up to 3 MiB also go inside the message if the model accepts
-images. Pasting a picture from the clipboard isn't supported.
+images. After a failed send, the draft keeps its images for **Retry send**.
 
 Messages waiting for the current turn are listed above the field. Edit one in place or remove it until the bot
 takes it. **Move up** changes the order. Automations that run in Home Chat use the same queue and never touch your draft.
@@ -214,6 +224,9 @@ A chat with Claude Code or Codex needs no bot. In the **+** menu of a space clic
 folder of the focused terminal, otherwise in the space's folder. It uses the window described [above](#read-the-conversation):
 the same queue, files, questions and choice of agent. It has no memory, items, automations, Inbox or Telegram. The agent
 reads the folder's own `CLAUDE.md` or `AGENTS.md`, settings and MCP servers.
+
+In **Chat**, [paste a screenshot](#write-to-the-bot) into the message field. In **Terminal**, use
+[the agent's paste shortcut](agents.md#what-you-see).
 
 Before the first message in a folder click **Allow and start**. Hooks and MCP servers of that folder may then run.
 
@@ -563,10 +576,12 @@ relying on Undo for that turn.
 
 ## Data and removal
 
-Bots always uses `~/.local/share/herdr-bots/` regardless of `XDG_DATA_HOME`. The journal contains
-plain-text conversations. Keep the data folder private.
+The Bots daemon uses `~/.local/share/herdr-bots/` regardless of `XDG_DATA_HOME`. The journal contains
+plain-text conversations. Keep the data folder private. Under Herdr's folder the mod keeps unsent clipboard
+images in `data/herdr-bots/clipboard/` and temporary copies for chat thumbnails in `data/herdr-bots/previews/`.
+**Delete bot** removes these copies for all of the bot's chats, including hidden ones.
 
-| Under that folder | Contents |
+| Under `~/.local/share/herdr-bots/` | Contents |
 |---|---|
 | `bots/<slug>/` | Bot home, instructions, memory, skills, `bot.json` and `automations.json` |
 | `bots/p-<hash>/` | `bot.json` of a [project folder with chats](#chat-in-a-project-folder): its path and permissions. Nothing is written to the project itself |

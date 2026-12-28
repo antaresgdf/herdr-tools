@@ -258,7 +258,8 @@ export class Settings {
     const agents = listed(found, settings, elsewhere);
     return v_flex().gap(10)
       .child(note(t, "The sidebar shows how much of each plan limit is used, as the agents report it with " +
-        "their own sign-in. The sign-in is only read, never renewed. An agent is on when it is signed in here."))
+        "their own sign-in. When Claude access expires, Claude Code checks limits and renews access without starting a chat. " +
+        "An agent is on when it is signed in here."))
       .child(section(t, "Limits", button(t, "limits-refresh", "Refresh now", (_e, cx) => cx.spawn(async () => fetchLimits({ force: true })))))
       .when(!found, (el) => el.child(h_flex().gap(8).items_center().child(spinner(t)).child(note(t, "Looking for agents…"))))
       .when(Boolean(found?.error), (el) => el.child(note(t, `Could not look for agents: ${found.error}`, t.blocked)))

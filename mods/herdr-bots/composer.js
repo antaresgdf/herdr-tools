@@ -1,5 +1,5 @@
 // The message card: text, files, agent and one round button.
-import { div, svg } from "gpui-kit";
+import { div, image, svg } from "gpui-kit";
 import { h_flex, Textarea, v_flex } from "gpui-base";
 import { pickFiles } from "herdr";
 import { waitsBehind } from "./transcript.js";
@@ -10,12 +10,20 @@ export function attach(c, paths) {
   c.files = [...new Set([...c.files, ...paths ?? []])];
 }
 
-function chips(t, files, remove) {
-  const row = h_flex().flex_wrap().gap(6).px(6).pt(4);
-  for (const path of files) row.child(h_flex().id("file-" + path).h(30).max_w(220).px(6).gap(6).rounded(7).items_center().bg(t.raised).tooltip(path)
-    .child(svg(icon("file-text")).size(14).flex_none().text_color(t.muted))
-    .child(div().min_w(0).truncate().text_size(12).child(split(path)[1]))
-    .child(iconButton(t, "drop-" + path, icon("x"), "Remove file", () => remove(path)).size(18)));
+function chips(t, c) {
+  const row = h_flex().id("attachments").flex_wrap().items_center().gap(6).px(6).pt(4).max_h(158).overflow_y_scrollbar();
+  for (const path of c.files) {
+    const preview = c.images.get(path);
+    const chip = h_flex().id("file-" + path).h(preview ? 70 : 30).max_w(220).px(6).gap(6).rounded(7).items_center().bg(t.raised).tooltip(path);
+    if (preview) chip.child(image(preview).w(88).h(60).flex_none().rounded(4).accessibility_label(split(path)[1]));
+    else chip.child(svg(icon("file-text")).size(14).flex_none().text_color(t.muted))
+      .child(div().min_w(0).truncate().text_size(12).child(split(path)[1]));
+    row.child(chip.child(iconButton(t, "drop-" + path, icon("x"), "Remove file", (_e, cx) => cx.spawn(async cx => {
+      await c.removeFiles([path]);
+      cx.notify();
+    }), { disabled: !!c.sending?.files.includes(path) }).size(18)));
+  }
+  if (c.pasting) row.child(note(t, "Pasting image…"));
   return row;
 }
 
@@ -46,9 +54,9 @@ export function queue(t, c) {
 }
 
 export function composer(t, c, id, agent) {
-  const s = c.snapshot ?? {}, text = c.input.value().trim(), draft = text || c.files.length;
+  const s = c.snapshot ?? {}, text = c.input.value().trim(), draft = text || c.files.length || c.pasting;
   const stops = s.canStop && !c.stopped() && !draft && !c.editing;
-  const ready = stops ? !c.halting() : draft && c.enabled() && !c.sending;
+  const ready = stops ? !c.halting() : draft && c.enabled() && !c.sending && !c.pasting;
   const label = stops ? "Stop" : c.editing ? "Save message" : s.canStop ? "Queue message" : "Send";
   const round = h_flex().id("send").size(28).flex_none().rounded_full().justify_center().items_center().role("button").accessibility_label(label).tooltip(label)
     .bg(stops ? t.raised : t.solid).text_color(stops ? t.foreground : t.solid_foreground).disabled(!ready)
@@ -59,7 +67,7 @@ export function composer(t, c, id, agent) {
     .on_drop((e, cx) => { attach(c, e.paths); cx.notify(); })
     .when(!!c.editing, el => el.child(h_flex().px(8).pt(2).gap(8).items_center().child(note(t, "Editing a queued message", t.accent).flex_1())
       .child(button(t, "cancel-edit", "Cancel", (_e, cx) => c.cancelEdit(cx)))))
-    .when(c.files.length > 0 && !c.editing, el => el.child(chips(t, c.files, path => { c.files = c.files.filter(p => p !== path); })))
+    .when(!!(c.files.length || c.pasting) && !c.editing, el => el.child(chips(t, c)))
     .child(div().id("message-" + id).px(8).py(4).cursor_text().on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .accessibility_label("Message").key_context("BotMessage")
       .on_action("BotNewline", (_e, cx) => { cx.stop_propagation(); c.input.replace("\n"); })

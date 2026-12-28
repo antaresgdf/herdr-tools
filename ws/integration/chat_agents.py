@@ -211,6 +211,21 @@ def project(b):
     def send(name, text="LAB-project"):
         return b.bots("send", *b.address, "-message-id", name, "-via", "panel", "-text", text)["id"]
 
+    def image(agent):
+        picture = b.home / "LAB-screenshot.png"
+        picture.write_bytes(base64.b64decode(PNG))
+        scripted(b, [message("Image received")])
+        run = b.bots("send", *b.address, "-message-id", agent + "-image", "-via", "panel", "-text", "", "-file", picture)["id"]
+        picture.unlink()
+        assert wait(b, "idle error", run)["status"] == "done"
+        if agent == "claude":
+            parts = b.requests[-1]["messages"][-1]["content"]
+            assert any(p["type"] == "image" and p["source"]["media_type"] == "image/png" for p in parts)
+        else:
+            parts = b.requests[-1]["input"][-1]["content"]
+            assert any(p["type"] == "input_image" and p["image_url"].startswith("data:image/png;base64,") for p in parts)
+        assert (b.state / "runs" / run / "input" / picture.name).read_bytes() == base64.b64decode(PNG)
+
     def touch(name, **flags):
         scripted(b, [command(f"touch {name}", yield_time_ms=20000, **flags)], [message("Touched")])
         return home / name
@@ -229,9 +244,11 @@ def project(b):
 
     open_("claude", 1)
     b.raw("herdr-bots", "chat", *b.address[:2], "-trust")
+    image("claude")
     asked("claude-no", "Deny")
     asked("claude-yes", "Allow")
     open_("codex", 2)
+    image("codex")
     asked("codex-no", "Deny")
     asked("codex-yes", "Allow")
     assert b.bots("project set", *b.address[:2], "-permissions", "full")["permissions"] == "full"

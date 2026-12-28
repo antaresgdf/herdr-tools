@@ -227,9 +227,13 @@ layout `herdr-ws` и моды, как любую запись галереи. З
 
 - Запускают программы: `git`, `sh`, `hc`, `open` (macOS) или `xdg-open` (Linux) и CLI релиза. Установка релиза —
   ещё `curl` или `wget`, `tar`, `shasum` или `sha256sum`; Корзина на macOS — `osascript`.
+- При вставке изображения в [чат бота или проекта](docs/bots.ru.md#как-писать-боту) мод запускает `osascript`
+  на macOS, `wl-paste` на Wayland или `xclip` на X11.
 - `herdr-agents` читает вход Claude Code (Keychain на macOS, `~/.claude/.credentials.json` на Linux), Codex
   (`~/.codex/auth.json`) и входы OpenCode (`opencode.db`) и с этими токенами спрашивает лимиты у
-  `api.anthropic.com`, `chatgpt.com`, `opencode.ai`, `api.z.ai` и `open.bigmodel.cn` — так же, как Orca. Цены моделей берёт из `raw.githubusercontent.com` (LiteLLM). Подробно — [docs/agents.md](docs/agents.ru.md).
+  `api.anthropic.com`, `chatgpt.com`, `opencode.ai`, `api.z.ai` и `open.bigmodel.cn`. Когда токен Claude истекает,
+  запускает Claude Code для продления доступа и чтения лимитов без отправки сообщения в чат.
+  Цены моделей берёт из `raw.githubusercontent.com` (LiteLLM). Подробно — [docs/agents.md](docs/agents.ru.md).
 - Если включён переключатель в **Agent activity → Sessions**, `herdr-agents` добавляет один хук `SessionStart` в
   `~/.claude/settings.json` или `~/.codex/hooks.json`. Codex записывает доверие к нему в `~/.codex/config.toml`.
 - `ws message` (кнопка **✦ Generate**) отправляет staged-diff провайдеру агента для коммитов.

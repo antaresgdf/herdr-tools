@@ -129,6 +129,48 @@ test("after a refusal the wait comes back one step per answer, not at once", () 
   assert.equal(nextAsk(ask, 5), now + 5 * 60_000);
 });
 
+test("Claude retries offline on schedule but respects Retry-After", () => {
+  const now = 1_000_000;
+  const due = (claude, ms, force = false) => toAsk({ format: FORMAT, asks: { claude } }, ["claude"], 5, now + ms, force);
+  let ask;
+  for (const code of ["network", "network", "unavailable"]) {
+    ask = answered(ask, { provider: "claude", code }, now);
+    assert.deepEqual(due(ask, 1), []);
+    assert.deepEqual(due(ask, 1, true), ["claude"]);
+    assert.deepEqual(due(ask, 5 * 60_000), ["claude"]);
+  }
+  ask = answered(ask, { provider: "claude", code: "rate_limited", retry_after: 900 }, now);
+  assert.deepEqual(due(ask, 14 * 60_000, true), []);
+  assert.deepEqual(due(ask, 15 * 60_000), ["claude"]);
+  assert.equal(answered(undefined, { provider: "codex", code: "network" }, now).refused, true);
+});
+
+test("an offline moment keeps the wait Claude built up after refusals", () => {
+  const now = 1_000_000;
+  let ask;
+  for (let i = 0; i < 3; i++) ask = answered(ask, { provider: "claude", code: "rate_limited" }, now);
+  for (const code of ["network", "unavailable", "expired"]) {
+    ask = answered(ask, { provider: "claude", code }, now);
+    assert.equal(nextAsk(ask, 5), now + 40 * 60_000, code);
+  }
+  ask = answered(ask, { provider: "claude" }, now);
+  assert.equal(nextAsk(ask, 5), now + 20 * 60_000);
+});
+
+test("a Claude sign-in that cannot be renewed is tried less often and says what to do", () => {
+  const now = 1_000_000;
+  const expired = { provider: "claude", code: "expired" };
+  const waits = [];
+  let ask;
+  for (let i = 0; i < 4; i++) {
+    ask = answered(ask, expired, now);
+    waits.push((nextAsk(ask, 5) - now) / 60_000);
+  }
+  assert.deepEqual(waits, [10, 20, 20, 20]);
+  assert.deepEqual(toAsk({ format: FORMAT, asks: { claude: ask } }, ["claude"], 5, now + 1, true), ["claude"], "Refresh now still asks");
+  assert.equal(problem(expired), "Sign-in expired: start the agent");
+});
+
 test("toAsk asks each provider on its own schedule", () => {
   const now = 10_000_000;
   const enabled = ["claude", "codex"];
@@ -161,10 +203,10 @@ test("toAsk asks each provider on its own schedule", () => {
 test("merged keeps the last numbers through a transient failure", () => {
   const w = [{ name: "5h", group: "session", used_percent: 40 }];
   const last = [
-    { provider: "claude", plan: "max", windows: w, fetched_at: "t0" },
+    { provider: "claude", account: "A", plan: "max", windows: w, fetched_at: "t0" },
     { provider: "codex", plan: "plus", windows: w, fetched_at: "t0" },
   ];
-  const limited = { provider: "claude", windows: [], code: "rate_limited", retry_after: 0, fetched_at: "t1" };
+  const limited = { provider: "claude", account: "A", windows: [], code: "rate_limited", retry_after: 0, fetched_at: "t1" };
   assert.deepEqual(merged(last, [limited], ["claude", "codex"]), [
     { ...limited, plan: "max", windows: w, fetched_at: "t0" },
     last[1],
@@ -179,6 +221,34 @@ test("merged keeps the last numbers through a transient failure", () => {
   assert.deepEqual(merged(last, [expired], ["codex"]), [expired]);
   const fresh = { provider: "claude", windows: w, fetched_at: "t2" };
   assert.deepEqual(merged([], [fresh], ["codex", "claude"]), [fresh]);
+});
+
+test("Claude keeps the last reading only for the same account until recovery", () => {
+  const last = { provider: "claude", account: "A", plan: "max", windows: [{ name: "5h", group: "session", used_percent: 14 }], fetched_at: "2026-12-10T12:00:00Z" };
+  let reports = [last];
+  for (const code of ["network", "expired", "unavailable", "rate_limited", "http", "cli"]) {
+    const failure = { provider: "claude", account: "A", code, windows: [] };
+    reports = merged(reports, [failure], ["claude"]);
+    assert.deepEqual(reports, [{ ...last, code }]);
+    assert.equal(railText(reports[0]), "*14");
+    assert.ok(problem(reports[0]).includes(new Date(last.fetched_at).toLocaleString()));
+    for (const account of ["B", ""]) {
+      const other = { ...failure, account };
+      assert.deepEqual(merged(reports, [other], ["claude"]), [other]);
+    }
+    const unknown = { ...last, account: "" };
+    assert.deepEqual(merged([unknown], [failure], ["claude"]), [failure]);
+    const anonymous = { ...failure, account: "" };
+    assert.deepEqual(merged([unknown], [anonymous], ["claude"]), [anonymous]);
+  }
+  for (const code of ["signed_out", "unauthorized"]) {
+    const refused = { provider: "claude", account: "A", code, windows: [] };
+    assert.deepEqual(merged(reports, [refused], ["claude"]), [refused]);
+  }
+  const fresh = { ...last, fetched_at: "2026-12-10T12:15:00Z", windows: [{ group: "session", used_percent: 17 }] };
+  assert.deepEqual(merged(reports, [fresh], ["claude"]), [fresh]);
+  assert.equal(railText(fresh), "17");
+  assert.equal(problem(fresh), null);
 });
 
 test("resetIn words the time left", () => {
