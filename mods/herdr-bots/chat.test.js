@@ -307,7 +307,7 @@ test("status without terminal or hooks keeps chat questions distinct from Items 
   assert.deepEqual(fake.ran.at(-2).args, { stack: "bot-area", child: "bot-chat" });
 });
 
-test("large UTF-8 fragments span both page directions at one upper bound", async () => {
+test("large UTF-8 fragments span forward pages at one upper bound", async () => {
   const text = "🙂".repeat(51200);
   const a = '{"event":"final","text":"' + text.slice(0, 40000);
   const b = text.slice(40000) + '"}';
@@ -315,15 +315,17 @@ test("large UTF-8 fragments span both page directions at one upper bound", async
   const right = { pos: "p2", fragment: b, part: 2, last: true, offset: Buffer.byteLength(a) };
   for (const after of [null, "p0"]) {
     const calls = [];
-    const page = await readPage(async (through, before, from) => {
-      calls.push([through, before, from]);
-      return before || from === "p0" ? { through: "p3", events: [left], next: "p2", hasMore: true }
-        : { through: "p3", events: [right], first: "p2", hasOlder: true };
-    }, "p3", null, after);
+    const page = await readPage(async (through, from) => {
+      calls.push([through, from]);
+      return from === "p2" ? { through: "p3", events: [right], historyTruncated: true }
+        : { through: "p3", events: [left], next: "p2", hasMore: true };
+    }, undefined, after);
     assert.equal(page.events[0].text, text);
-    assert.equal(page.first, "p1");
-    assert.deepEqual(calls[1], ["p3", after ? null : "p2", after ? "p2" : undefined]);
+    assert.equal(page.events[0].pos, "p1");
+    assert.equal(page.truncated, true);
+    assert.deepEqual(calls, [[undefined, after], ["p3", "p2"]]);
   }
+  await assert.rejects(readPage(async () => ({ events: [], hasMore: true, next: "p1" }), "p3", "p1"), /did not advance/);
   assert.throws(() => decode([left, { ...right, offset: a.length }]), /Missing part/);
   assert.throws(() => decode([left]), /Incomplete/);
 });
@@ -1219,44 +1221,186 @@ test("a text prepared elsewhere waits in Home Chat after the draft", async () =>
   feed.status = null;
 });
 
-test("loading an earlier page joins split tools and keeps the first visible row as the anchor", async () => {
-  const { c } = setup(), e = { run: "R", attempt: 1, itemId: "t" };
-  c.events = [{ ...e, event: "tool_finished", pos: "2", status: "done", name: "commandExecution" }];
-  c.older = true;
-  c.first = "2";
-  c.page = async () => ({ events: [{ ...e, event: "message", pos: "0", author: "owner", text: "Start" },
-    { ...e, event: "tool_started", pos: "1", input: "make" }], first: "0", older: false });
-  assert.deepEqual(work(c.rows()), [["Ran command"]]);
-  c.earlier(cx);
-  await flush();
-  assert.equal(c.anchor.key, "turn/R/1");
-  assert.equal(c.rows()[0].text, "Start");
-  assert.deepEqual(work(c.rows()), [["Ran make"]]);
-  assert.equal(c.rows()[1].details[0].steps[0].pos, "1");
-});
-
-test("earlier messages load near the top and stop after a failure", async () => {
-  let pages = 0;
-  setup(() => { pages++; return { code: 1, stderr: JSON.stringify({ error: { message: "no page" } }) }; });
+test("the whole feed loads before scrolling, even across ten pages", async () => {
+  const { calls } = setup(args => {
+    const i = args.includes("-after") ? Number(args.at(-1)) : 0;
+    return ok({ through: "p1", events: [{ pos: String(i), event: { event: "message", text: "Line " + i, author: "owner" } }],
+      next: String(i + 1), hasMore: i < 9 });
+  });
   const chat = new Chat(cx);
   chat.select(tab, cx);
   await flush();
   const c = chat.current;
-  Object.assign(c, { older: true, first: "p0", through: "p1", follow: true });
-  const before = pages;
-  chat.tick(cx);
-  assert.equal(pages, before, "the reader is at the end");
+  assert.deepEqual(calls[0], ["chats", "show", "-json", "-bot", "B", "-conversation", "A", "-view", "feed", "-through", "p1"]);
+  assert.equal(calls.length, 10);
+  assert.ok(draw(c).includes("Line 0") && fake.text.includes("Line 9"));
   c.scroll.y = 0;
-  c.follow = false;
+  c.scroll.content = 100;
+  chat.tick(cx);
+  c.scroll.content = 3000;
+  c.leave();
   chat.tick(cx);
   chat.tick(cx);
   await flush();
-  assert.equal(pages, before + 1);
-  assert.ok(c.historyError);
-  chat.tick(cx);
+  assert.equal(calls.length, 10);
+  await chat.close();
+});
+
+const folded = [
+  { event: "message", pos: "m", author: "owner", text: "Start" },
+  { event: "accepted", run: "R", attempt: 1, pos: "a", at: "2026-01-01T10:00:00Z" },
+  { event: "details", run: "R", attempt: 1, pos: "b" },
+  { event: "final", run: "R", attempt: 1, pos: "f", at: "2026-01-01T10:00:12Z", itemId: "reply", text: "Done", status: "done" },
+];
+const details = { through: "f", events: [
+  { pos: "b", event: { event: "tool_started", run: "R", attempt: 1, name: "commandExecution", itemId: "t", input: "make" } },
+  { pos: "c", event: { event: "tool_finished", run: "R", attempt: 1, itemId: "t", output: "ok" } },
+  { pos: "d", event: { event: "text", run: "R", attempt: 1, itemId: "reply", text: "Done" } },
+] };
+const turnID = "B/A/turn/R/1";
+
+test("long chats keep older rows mounted across redraws and release them on close", async () => {
+  const events = [...folded];
+  for (let i = 1; i < 180; i++) {
+    for (const e of folded) events.push({ ...e, run: "R" + i, pos: e.pos + i });
+  }
+  const { calls } = setup(args => args.includes("journal") ? ok(details)
+    : ok({ events: events.map(event => ({ event, pos: event.pos })), through: "p1" }));
+  fake.read = async () => JSON.stringify({ ...snap, state: "idle" });
+  const views = [];
+  let redraws = 0;
+  const parent = { ...cx, notify() { redraws++; }, new(Row, props) {
+    const view = new Row();
+    view.init(props, this);
+    view.release = () => { view.released = true; };
+    views.push(view);
+    return view;
+  } };
+  const chat = new Chat(parent);
+  chat.select(tab, parent);
   await flush();
-  assert.equal(pages, before + 1);
-  chat.close();
+  const c = chat.current;
+  const count = views.length;
+  assert.equal(count, c.rows().length - 2, "the last turn and its reply stay in the parent");
+  assert.ok(!draw(c).includes("Ran make"));
+  assert.equal(fake.rows.length, 541);
+  assert.equal(fake.text.filter(t => t === "Done").length, 1, "only the latest answer draws with the composer");
+  c.retain(parent);
+  assert.equal(views.length, count);
+  for (const view of views) view.render();
+  assert.equal(fake.text.filter(t => t === "Done").length, 180);
+  const before = redraws;
+  c.scroll.content = 20000;
+  c.scroll.y = 19830;
+  fake.sizes.get("row-B/A/f179")({ height: 200 }, cx);
+  fake.clicks.get(turnID)({}, cx);
+  await flush();
+  assert.ok(redraws > before);
+  assert.deepEqual(c.anchor, { key: "f179", offset: 50 });
+  draw(c);
+  views[1].render();
+  assert.ok(fake.text.includes("Ran make"));
+  assert.equal(calls.length, 2);
+  await chat.close();
+  assert.ok(views.every(view => view.released));
+});
+
+test("expansion reads just that turn once, joins tools and keeps the final answer separate", async () => {
+  const result = Promise.withResolvers();
+  const { c, calls } = setup(() => result.promise);
+  c.events = [...folded, { event: "warning", run: "R", attempt: 1, pos: "w", reason: "Cleanup failed" }];
+  assert.ok(draw(c).includes("Worked for 12s") && fake.text.includes("Done"));
+  assert.equal(calls.length, 0);
+  const click = () => fake.clicks.get(turnID)({}, cx);
+  click();
+  assert.ok(draw(c).includes("Loading steps…"));
+  click();
+  assert.ok(!draw(c).includes("Loading steps…"));
+  click();
+  await flush();
+  assert.deepEqual(calls, [["chats", "show", "-json", "-bot", "B", "-conversation", "A", "-view", "journal", "-through", "f", "-after", "b"]]);
+  result.resolve(ok(details));
+  await flush();
+  assert.ok(draw(c).includes("Ran make"));
+  assert.equal(fake.text.filter(t => t === "Cleanup failed").length, 1);
+  assert.equal(fake.text.filter(t => t === "Done").length, 1);
+  fake.clicks.get(turnID + "/b")({}, cx);
+  assert.ok(draw(c).includes("ok"));
+  click();
+  c.events.push({ event: "message", pos: "g", text: "Next", author: "owner" });
+  assert.ok(!draw(c).includes("Ran make"));
+  click();
+  await flush();
+  assert.ok(draw(c).includes("Ran make"));
+  assert.equal(calls.length, 1);
+  assert.equal(c.through, "p1");
+});
+
+test("unavailable details can be retried and a late result respects a jump to the end", async () => {
+  const retry = Promise.withResolvers();
+  const { c, calls } = setup(() => calls.length === 1 ? ok({ events: [], through: "f" }) : retry.promise);
+  c.events = folded;
+  draw(c);
+  fake.clicks.get(turnID)({}, cx);
+  await flush();
+  assert.ok(draw(c).includes("Retry") && fake.text.includes("Done"));
+  fake.clicks.get(turnID + "-retry")({}, cx);
+  c.rejoin();
+  retry.resolve(ok(details));
+  await flush();
+  assert.ok(draw(c).includes("Ran make"));
+  assert.equal(c.follow, true);
+  assert.ok(!c.anchor);
+});
+
+test("late details above the viewport preserve the row and offset the reader reached", async () => {
+  const result = Promise.withResolvers();
+  const { c } = setup(() => result.promise);
+  c.events = folded;
+  draw(c);
+  fake.clicks.get(turnID)({}, cx);
+  assert.equal(c.follow, false);
+  draw(c);
+  c.scroll.content = 420;
+  c.scroll.y = 232;
+  fake.sizes.get("row-B/A/f")({ height: 200 }, cx);
+  result.resolve(ok(details));
+  await flush();
+  assert.deepEqual(c.anchor, { key: "f", offset: 32 });
+  const targets = [];
+  c.scroll.scroll_to_item = i => targets.push(i);
+  draw(c);
+  assert.deepEqual(targets, [2]);
+  assert.equal(fake.rows[3], "row-B/A/f");
+  assert.equal(c.follow, false);
+});
+
+test("finishing a live turn keeps the steps open for a reader away from the end", async () => {
+  for (const follow of [true, false]) {
+    const { c, calls } = setup(() => ok({ through: "p2", events: [details.events[1], { event: folded.at(-1), pos: "f" }] }));
+    c.events = [folded[0], folded[1], { ...details.events[0].event, pos: "b" }];
+    c.follow = follow;
+    assert.ok(draw(c).includes("Running make"));
+    fake.read = async () => JSON.stringify({ ...snap, state: "idle", canStop: false, through: "p2", revision: "D:02" });
+    await c.update(() => true);
+    assert.deepEqual(calls[0].slice(-6), ["-view", "journal", "-through", "p2", "-after", "p1"]);
+    assert.equal(draw(c).includes("Ran make"), !follow);
+    assert.equal(c.follow, follow);
+    assert.ok(fake.text.includes("Done"));
+  }
+});
+
+test("a daemon restart during a tool call still pairs its start and finish", async () => {
+  for (const snapshot of [undefined, { ...snap, state: "checking", status: "running" }]) {
+    const { c, calls } = setup(args => ok({ through: "p2", events: args.includes("journal")
+      ? [details.events[1], { event: folded.at(-1), pos: "f" }] : [{ event: folded.at(-1), pos: "f" }] }));
+    c.snapshot = snapshot;
+    c.events = [folded[0], folded[1], { ...details.events[0].event, pos: "b" }];
+    fake.read = async () => JSON.stringify({ ...snap, state: "idle", through: "p2", revision: "E:01" });
+    await c.update(() => true);
+    assert.deepEqual(calls[0].slice(-6), ["-view", "journal", "-through", "p2", "-after", "p1"]);
+    assert.deepEqual(work(c.rows()), [["Ran make"]]);
+  }
 });
 
 test("only an owner Stop says Stopped", () => {
@@ -1335,7 +1479,7 @@ test("the chat root keeps its identity when the send button toggles", () => {
   }
 });
 
-test("a long reply keeps its row identity when a new message takes the resize handler", () => {
+test("a long reply keeps its row identity and only the last row pins the end", () => {
   const { c } = setup();
   c.snapshot = { ...snap, state: "idle", canStop: false };
   c.events = [{ event: "final", pos: "p1", run: "R", text: "x".repeat(4097) }];
@@ -1345,8 +1489,14 @@ test("a long reply keeps its row identity when a new message takes the resize ha
   c.pending.set("m", { messageId: "m", text: "Hi", files: [] });
   draw(c);
   assert.equal(fake.rows[0], reply);
-  assert.ok(!fake.sizes.has(reply));
+  const targets = [];
+  c.scroll.scroll_to_item = i => targets.push(i);
+  c.scroll.y = 0;
+  fake.sizes.get(reply)({ height: 300 }, cx);
+  assert.deepEqual(targets, []);
   assert.ok(fake.rows[1] && fake.sizes.has(fake.rows[1]));
+  fake.sizes.get(fake.rows[1])({ height: 50 }, cx);
+  assert.deepEqual(targets, [2]);
 });
 
 test("a message sent into an idle chat stays in the feed and brings the feed to its end", async () => {
@@ -1429,6 +1579,30 @@ test("a wheel up or a press away from the end leaves it, a press at the end does
   c.scroll.y = 20;
   press({}, cx);
   assert.equal(c.follow, false);
+});
+
+test("a shorter feed cannot rejoin on its own, and a wheel burst schedules one check", () => {
+  const { c } = setup();
+  c.scroll.y = 30;
+  c.leave();
+  c.watch(cx);
+  c.scroll.content = 130;
+  c.watch(cx);
+  assert.equal(c.follow, false);
+  draw(c);
+  const wheel = fake.wheels.get("feed-" + c.id), checks = [];
+  const context = { timer: { after(_ms, fn) { checks.push(fn); } } };
+  for (let i = 0; i < 50; i++) wheel({ delta: { y: -1 } }, context);
+  assert.equal(c.follow, true);
+  assert.equal(checks.length, 1);
+  checks[0](cx);
+  wheel({ delta: { y: 1 } }, context);
+  assert.equal(c.follow, false);
+  assert.equal(checks.length, 2);
+  c.scroll.content = 100;
+  c.scroll.y = 0;
+  c.watch(cx);
+  assert.equal(c.follow, true, "a chat that fits entirely in the viewport still follows new messages");
 });
 
 test("the jump to the latest floats over the feed and brings it to its end", () => {

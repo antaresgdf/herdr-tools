@@ -2,7 +2,7 @@
   "daemon": {
     "pid": 4182,
     "version": "0.9.1",
-    "api": 17,
+    "api": 18,
     "tickAt": "2026-12-12T11:58:30+03:00",
     "sources": {
       "herdr": {

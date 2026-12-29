@@ -6,6 +6,19 @@ version without a section here, and the GitHub release takes its notes from that
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-29
+
+### Added
+
+- `herdr-bots chats show -bot SLUG -conversation ID -json` accepts `-view feed` for a compact history
+  and `-view journal` for the events in a selected range (API 18).
+
+### Fixed
+
+- Bot and project chats load all available messages when you open them, so scrolling back no longer pauses
+  to fetch earlier pages. Expand a past turn to load its steps.
+- If you scroll up while the agent works, its steps stay open when the answer arrives so you keep your place.
+
 ## [0.11.2] - 2026-12-28
 
 ### Added
@@ -309,7 +322,8 @@ The first public release: herdr-tools as a Herdr gallery entry.
 - The code editor: files as Herdr tabs, search, Quick Open, language servers on demand.
 - Agents settings, plan limits of Claude Code and Codex, the agent activity dashboard.
 
-[Unreleased]: https://github.com/antaresgdf/herdr-tools/compare/v0.11.2...HEAD
+[Unreleased]: https://github.com/antaresgdf/herdr-tools/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/antaresgdf/herdr-tools/compare/5900cf8494afb229e0924f11c65546f28d25571a...v0.12.0
 [0.11.2]: https://github.com/antaresgdf/herdr-tools/compare/a9479fa6dd841d3ec9c21cbf09405b35e8e70481...v0.11.2
 [0.11.0]: https://github.com/antaresgdf/herdr-tools/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/antaresgdf/herdr-tools/compare/v0.9.1...v0.10.0

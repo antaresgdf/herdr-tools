@@ -6,7 +6,7 @@ package version
 // API is the version of what the CLIs offer the mods: their commands and the
 // shape of their JSON. Raise it with any change a mod of the previous API
 // would misread, and raise API in shared/tools.js with it.
-const API = 17
+const API = 18
 
 // Version is the release, set when building:
 // -ldflags "-X herdr-tools/ws/internal/version.Version=0.2.0".

@@ -108,7 +108,11 @@ one line. While it works, the line counts (**Working for 12s**) and the steps sh
 reads **Worked for 48s**. Click it to see the commands, edits and interim notes, and click a step for its output.
 Answers, files, your decisions and errors always stay visible. Warnings are inside the turn.
 
-Point at a message to copy it or see its time. Long messages of yours fold. Earlier messages load as you scroll up.
+The chat loads all available messages when you open it. It loads the steps of a past turn the first time you
+expand it. If you scroll up while the agent works, the steps stay open when the answer arrives. Click the down
+arrow to return to the latest message.
+
+Point at a message to copy it or see its time. Long messages of yours fold.
 **⋯** in the header shows the bot's folder, access and sign-in and has **Run doctor** and **Settings…**.
 
 ### Write to the bot

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/base64"
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"unicode/utf8"
@@ -13,6 +14,7 @@ import (
 
 type PageRequest struct {
 	Conversation, Before, After, Through string
+	View                                 string
 	Limit                                int
 }
 
@@ -58,15 +60,61 @@ func (c cursor) compare(d cursor) int {
 
 var errCursor = bot.ArgumentError("invalid conversation cursor")
 
+type feedEntry struct {
+	event Event
+	pos   Position
+}
+
+func inDetails(e Event) bool {
+	switch e.Event {
+	case "text", "tool_started", "tool_finished", "compacted":
+		return true
+	case "warning":
+		return e.Run != ""
+	}
+	return false
+}
+
+// Replace a finished turn's work with one cursor. Keep interrupted replies in the feed.
+func foldTurn(entries []feedEntry, final Event, emit func(Event, Position)) {
+	reply, hasReply := final.ItemID, final.ItemID != ""
+	if !hasReply {
+		for _, row := range entries {
+			if row.event.Event == "text" && row.event.Phase != "commentary" {
+				reply, hasReply = row.event.ItemID, true
+			}
+		}
+	}
+	marked := false
+	for _, row := range entries {
+		e := row.event
+		switch {
+		case !inDetails(e):
+			emit(e, row.pos)
+		case hasReply && e.Event == "text" && e.ItemID == reply && (final.Partial || final.Silent || final.Text != nil && *final.Text != ""):
+			if final.Partial {
+				emit(e, row.pos)
+			}
+		case !marked:
+			emit(Event{Event: "details", Run: e.Run, Attempt: e.Attempt, At: e.At, Next: e.Next}, row.pos)
+			marked = true
+		}
+	}
+}
+
 // ReadPage returns chronological entries. Before and After are exclusive and
 // inclusive byte boundaries respectively. Through freezes the upper boundary.
 func ReadPage(b bot.Bot, q PageRequest) (Page, error) {
 	page := Page{Events: []Entry{}}
-	if q.Conversation == "" || q.After != "" && q.Before != "" {
+	forward := q.After != "" || q.View != ""
+	if q.Conversation == "" || forward && q.Before != "" {
 		return page, errCursor
 	}
 	if q.Limit <= 0 {
 		q.Limit = 100
+		if q.View != "" {
+			q.Limit = math.MaxInt
+		}
 	}
 	var before, after, through cursor
 	for i, s := range []string{q.Before, q.After, q.Through} {
@@ -84,15 +132,8 @@ func ReadPage(b bot.Bot, q PageRequest) (Page, error) {
 	size := 0
 	var sizes []int
 	created := false
-	end, err := Scan(b.State, Position{}, func(error) { page.HistoryTruncated = true }, func(e Event, pos Position) {
-		if e.Bot != b.ID || e.Conversation != q.Conversation {
-			return
-		}
+	emit := func(e Event, pos Position) {
 		c := cursor{b.ID, q.Conversation, pos, 0}
-		if q.Through != "" && c.compare(through) >= 0 {
-			return
-		}
-		created = created || e.Event == "conversation_created"
 		e.SessionPath = ""
 		if q.After != "" && c.compare(after) < 0 && c.Position != after.Position {
 			page.HasOlder = true
@@ -102,7 +143,7 @@ func ReadPage(b bot.Bot, q PageRequest) (Page, error) {
 			page.HasMore = true
 			return
 		}
-		if q.After != "" && page.HasMore {
+		if forward && page.HasMore {
 			return
 		}
 		data, _ := json.Marshal(e)
@@ -141,7 +182,7 @@ func ReadPage(b bot.Bot, q PageRequest) (Page, error) {
 				raw, _ := json.Marshal(entry)
 				cost := len(raw) + 1
 				for len(page.Events) >= q.Limit || size+cost > budget {
-					if q.After != "" {
+					if forward {
 						page.HasMore = true
 						return
 					}
@@ -157,16 +198,55 @@ func ReadPage(b bot.Bot, q PageRequest) (Page, error) {
 			}
 			c, off = next, n
 		}
+	}
+	var start, stop Position
+	if q.View != "" {
+		stop = through.Position
+	}
+	// A feed cursor may be inside a folded turn. Only raw ranges can start there.
+	if q.View == "journal" {
+		start = after.Position
+	}
+	var pending []feedEntry
+	flush := func() {
+		for _, row := range pending {
+			emit(row.event, row.pos)
+		}
+		pending = nil
+	}
+	end, err := scan(b.State, start, stop, func(error) { page.HistoryTruncated = true }, func(e Event, pos Position) {
+		if e.Bot != b.ID || e.Conversation != q.Conversation || forward && page.HasMore {
+			return
+		}
+		if q.Through != "" && (cursor{Position: pos}).compare(through) >= 0 {
+			return
+		}
+		created = created || e.Event == "conversation_created"
+		// Cleanup warnings can arrive after final. They belong to the previous attempt.
+		if len(pending) > 0 && e.Run != "" && (e.Run != pending[0].event.Run || e.Attempt != pending[0].event.Attempt) {
+			flush()
+		}
+		if q.View == "feed" && (len(pending) > 0 || inDetails(e)) {
+			if e.Event != "final" {
+				pending = append(pending, feedEntry{e, pos})
+				return
+			}
+			foldTurn(pending, e, emit)
+			pending = nil
+		}
+		emit(e, pos)
 	})
 	if err != nil {
 		return Page{}, err
 	}
+	// An unfinished turn is open and needs all of its work.
+	flush()
 	if q.Through == "" {
 		page.Through = end.Cursor(b.ID, q.Conversation)
 	} else {
 		page.Through = q.Through
 	}
-	if !created || q.Through != "" && through.compare(cursor{Position: end}) > 0 {
+	if start == (Position{}) && !created || q.Through != "" && through.compare(cursor{Position: end}) > 0 {
 		page.HistoryTruncated = true
 	}
 	if len(page.Events) > 0 {

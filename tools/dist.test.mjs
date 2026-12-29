@@ -13,7 +13,7 @@ test("the release builds herdr-bots with the mods' API and the release version",
   buildGo("9.8.7", currentPlatform(), bin);
   const info = execFileSync(join(bin, "herdr-bots"), ["version"], { encoding: "utf8", env: { HOME: bin } });
   assert.deepEqual(JSON.parse(info), { version: "9.8.7", api: API });
-  assert.equal(API, 17);
+  assert.equal(API, 18);
 });
 
 test("the macOS git keeps git's programs and drops Git Credential Manager", () => {

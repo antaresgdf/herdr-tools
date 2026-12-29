@@ -304,15 +304,19 @@ func (c *cli) chats(args []string) error {
 		fs.StringVar(&page.Through, "through", "", "upper bound")
 		session := fs.String("session", "", "session ID")
 		id := fs.String("run", "", "run ID")
-		view := fs.String("view", "", "summary without events or journal without precheck output")
+		view := fs.String("view", "", "conversation feed or journal, run summary or journal")
 		b, err := c.load(fs, args[1:], 0)
 		if err != nil {
 			return err
 		}
 		if page != (botjournal.PageRequest{}) {
-			if page.Conversation == "" || *session != "" || *id != "" || *view != "" || page.Limit < 0 {
-				return bot.ArgumentError("use page flags only with -conversation, without -session, -run or -view")
+			if page.Conversation == "" || *session != "" || *id != "" || page.Limit < 0 {
+				return bot.ArgumentError("use page flags only with -conversation, without -session or -run")
 			}
+			if *view != "" && (*view != "feed" && *view != "journal" || page.Before != "" || !c.asJSON) {
+				return bot.ArgumentError("use -view feed or journal with -conversation and -json, without -before")
+			}
+			page.View = *view
 			return c.page(b, page)
 		}
 		if (*session == "") == (*id == "") {

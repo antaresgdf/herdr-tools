@@ -108,7 +108,7 @@ func (c *cli) control(args []string) error {
 }
 
 func (c *cli) page(b bot.Bot, q botjournal.PageRequest) error {
-	all := q.Limit == 0 && q.Before == "" && q.After == "" && q.Through == ""
+	all := q.View == "" && q.Limit == 0 && q.Before == "" && q.After == "" && q.Through == ""
 	if all {
 		q.Limit = math.MaxInt
 		q.After = (botjournal.Position{}).Cursor(b.ID, q.Conversation)

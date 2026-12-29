@@ -110,7 +110,7 @@ func (c command) read(path string) string {
 }
 
 func arguments(c command) {
-	if got := decode[version.Info](c.T, c.ok("version")); got != version.Get() || got.API != 17 {
+	if got := decode[version.Info](c.T, c.ok("version")); got != version.Get() || got.API != 18 {
 		c.Fatal(got)
 	}
 	for _, args := range [][]string{

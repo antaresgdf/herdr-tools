@@ -1,6 +1,6 @@
-import { div, image, svg } from "gpui-kit";
+import { div, image, svg, View } from "gpui-kit";
 import { h_flex, Popover, Scrollbar, ScrollHandle, TextareaState, TextView, v_flex } from "gpui-base";
-import { exec, home, readTextFile, run, setShared, shared, spaces, window } from "herdr";
+import { exec, home, readTextFile, run, setShared, settings, shared, spaces, theme, window } from "herdr";
 import { activeChat, feed, owner, selectedChat, snapshotFile } from "./button.js";
 import { answer, botModels, cli, desktop, root, runDoctor, runFile } from "./cli.js";
 import { pasteImage, previewImage } from "./clipboard.js";
@@ -13,16 +13,15 @@ import { Picker, pill } from "./picker.js";
 import { chatTab, uuid } from "./project.js";
 import * as question from "./question.js";
 import { agentNames, chatStates, chatTitle, explain, failure, KEYS as PANEL, resetTime, stamp, tabId } from "./state.js";
-import { attempt, questionKey, readPage, stepTitle, summary, transcript, turnTitle } from "./transcript.js";
+import { attempt, liveTurn, questionKey, readPage, stepTitle, summary, transcript, turnTitle } from "./transcript.js";
 import { button, iconButton, note, spinner, split } from "./ui.js";
 import { avatar, card, clip, doctorReport, dot, icon, link, row, trust } from "./widgets.js";
 
-const PREFETCH = 600;
 const taken = "The agent has already taken this message.";
 const column = () => v_flex().w_full().max_w(760).min_w(0).px(20).flex_none();
 // Distances as in Orca: a few pixels of rounding still count as the end,
 // and the jump to the latest shows only while more is below.
-const END = 4, JUMP = 48;
+const END = 4, JUMP = 48, FOOT = 20;
 const away = s => Math.max(0, s.content_size().height - s.viewport_size().height - s.offset().y);
 const geometry = s => ({ y: s.offset().y, content: s.content_size().height, view: s.viewport_size().height });
 const address = tab => ["-bot", tab.owner, "-conversation", tab.conversation];
@@ -54,12 +53,13 @@ export class Conversation {
   editing = null;
   picker = null;
   scroll = ScrollHandle.new();
+  views = new Map();
+  heights = new Map();
   events = [];
   pending = new Map();
   expanded = new Set();
   pages = new Map();
   version = 0;
-  filled = 0;
   follow = true;
   jump = false;
   seen = null;
@@ -121,15 +121,25 @@ export class Conversation {
     });
   }
 
-  page(through, before, after) {
-    return readPage((end, prev, next) => cli("chats show", ...address(this.tab), "-limit", "48",
-      ...end ? ["-through", end] : [], ...prev ? ["-before", prev] : [], ...next ? ["-after", next] : []),
-    through, before, after);
+  page(view, through, after) {
+    return readPage((end, next) => cli("chats show", ...address(this.tab), "-view", view,
+      ...end ? ["-through", end] : [], ...next ? ["-after", next] : []), through, after);
   }
 
   rows() {
     if (this.history?.events !== this.events) this.history = transcript(this.events);
     return this.history.read(this.snapshot ?? {}, this.pending);
+  }
+
+  // Keep the current turn and the latest reply in the parent. Older rows redraw independently.
+  retain(cx) {
+    const rows = this.rows(), latest = lastOf(rows, r => r.event === "final");
+    const end = rows.indexOf(lastOf(rows, r => r.event === "turn" && r.endedAt));
+    this.parent = cx;
+    for (let i = 0; i < end; i++) {
+      const r = rows[i];
+      if (r !== latest && !r.loading && !this.views.has(r)) this.views.set(r, cx.new(HistoryRow, { c: this, r }));
+    }
   }
 
   async update(current) {
@@ -140,17 +150,21 @@ export class Conversation {
     const restart = old && s && old.revision.split(":")[0] !== s.revision.split(":")[0];
     if (s && old && !restart && s.revision < old.revision) return;
     const changed = !this.through || !s || s.through !== this.through || restart;
+    const live = liveTurn(old);
     if (changed) {
-      const page = await this.page(s?.through, null, this.through);
+      // A restart can leave an open tool in the journal while the snapshot is missing or checking access.
+      const resume = live || old?.status === "running" || this.through !== old?.through;
+      const page = await this.page(resume ? "journal" : "feed", s?.through, this.through);
       if (!current()) return;
-      if (!this.events.length) {
-        this.first = page.first;
-        this.older = page.older;
-      }
+      if (live) this.keepBelow("turn/" + attempt(old));
       this.through = page.through;
       this.truncated ||= page.truncated;
-      this.events.push(...page.events);
-      for (const e of page.events) if (["message", "message_added"].includes(e.event)) this.pending.delete(e.messageId);
+      for (const e of page.events) {
+        this.events.push(e);
+        if (e.event === "message" || e.event === "message_added") this.pending.delete(e.messageId);
+        if (e.event === "final" && !this.follow && live && attempt(old) === attempt(e))
+          this.expanded.add(this.id + "/turn/" + attempt(e));
+      }
     }
     if (!s) throw new Error("Waiting for the Bots daemon. Your conversation is saved.");
     const q = s.questions?.[0];
@@ -187,27 +201,28 @@ export class Conversation {
       if (p.queued && !waits) this.pending.delete(id);
       p.queued ||= waits;
     }
+    if (live && !changed && old.revision !== s.revision) this.keepBelow("turn/" + attempt(old));
     this.snapshot = s;
     this.error = "";
     if (changed || old?.revision !== s.revision) this.received();
   }
 
-  // New output keeps the reader where they are. Only their own scrolling decides following.
   received() {
     unread(this.id, !this.follow || this.host.active() !== this.id);
   }
 
-  // Following ends only when the reader scrolls up through a feed that kept its size,
-  // and comes back when they reach the end again (Orca's nextFollowingEnd).
+  // A resize can move the scrollbar without the reader scrolling.
   watch(cx) {
     const now = geometry(this.scroll), was = this.seen;
     this.seen = now;
     if (!was || !now.view) return;
     const left = now.content - now.view - now.y;
-    if (this.follow) {
-      if (was.content === now.content && was.view === now.view && now.y < was.y && left > END) this.leave();
-    } else if (left <= END && left <= was.content - was.view - was.y) this.rejoin();
-    const jump = !this.follow && away(this.scroll) > JUMP;
+    if (!this.follow && now.content <= now.view && !this.rows().some(r => r.loading)) this.rejoin();
+    else if (was.content === now.content && was.view === now.view) {
+      if (this.follow && now.y < was.y && left > END) this.leave();
+      else if (!this.follow && now.y > was.y && left <= END) this.rejoin();
+    }
+    const jump = !this.follow && left > JUMP;
     if (jump !== this.jump) { this.jump = jump; cx.notify(); }
   }
 
@@ -217,26 +232,50 @@ export class Conversation {
 
   rejoin() {
     this.follow = true;
+    this.anchor = null;
     unread(this.id, false);
   }
 
-  earlier(cx) {
-    if (this.loading || !this.older) return;
-    this.loading = true;
+  // Only changes above the first visible row need a scroll correction.
+  keepBelow(changing) {
+    if (this.follow) return;
+    const rows = this.rows(), y = this.scroll.offset().y;
+    let top = this.scroll.content_size().height - FOOT;
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const key = rowKey(rows[i]), height = this.heights.get(key);
+      if (key === changing || !height) return;
+      top -= height;
+      if (top <= y) {
+        this.anchor = { key, offset: y - top };
+        return;
+      }
+    }
+  }
+
+  loadDetails(r, cx) {
+    if (r.loading || !r.from) return;
+    r.loading = true;
+    r.error = "";
     cx.spawn(async cx => {
       try {
-        const page = await this.page(this.through, this.first);
-        const visible = this.rows();
-        this.anchor = { key: rowKey(visible[0]), y: this.scroll.offset().y, height: this.scroll.viewport_size().height };
-        this.events = page.events.concat(this.events);
-        this.first = page.first;
-        this.older = page.older;
-        this.truncated ||= page.truncated;
-        this.historyError = "";
-      } catch (e) { this.historyError = failure(e); }
-      this.loading = false;
+        const page = await this.page("journal", r.final.pos, r.from);
+        if (this.closed) return;
+        if (page.truncated || page.events[0]?.pos !== r.from) throw new Error("This turn’s details are unavailable.");
+        page.events.push(r.final);
+        const turn = transcript(page.events).read({}, new Map()).find(row => row.key === r.key);
+        // Cleanup warnings can follow the final event, outside this range.
+        r.details = turn.details.concat(r.details);
+        r.from = null;
+      } catch (e) { r.error = failure(e); }
+      if (this.closed) return;
+      if (this.expanded.has(this.id + "/" + r.key)) {
+        this.keepBelow(r.key);
+        if (this.anchor && this.views.has(r)) this.parent.notify();
+      }
+      r.loading = false;
       cx.notify();
     });
+    cx.notify();
   }
 
   clearQuestion() {
@@ -261,7 +300,7 @@ export class Conversation {
     } catch (e) { this.actionError = failure(e); }
   }
 
-  loadPreview(path, cx) {
+  loadPreview(path, r, cx) {
     if (this.closed || this.previews.has(path)) return;
     this.previews.set(path, null);
     cx.spawn(async cx => {
@@ -269,7 +308,7 @@ export class Conversation {
       if (!result) return;
       if (this.closed) return this.removeImages([result.path]);
       this.previews.set(path, result);
-      cx.notify();
+      cx.notify(this.views.get(r));
     });
   }
 
@@ -509,6 +548,7 @@ export class ChatView {
       c.clearQuestion();
       c.input.release();
       c.scroll.release();
+      for (const view of c.views.values()) view.release();
       c.picker?.close();
       cleanup.push(c.removeFiles([...c.images.keys()].filter(path => !c.sending?.files.includes(path))));
       cleanup.push(c.removeImages([...c.previews.values()].filter(Boolean).map(p => p.path)));
@@ -524,7 +564,7 @@ export class ChatView {
     this.dirty = false;
     c.reading = true;
     cx.spawn(async cx => {
-      const current = () => this.current === c && this.host.active() === c.id, asked = c.question;
+      const current = () => this.current === c && this.host.active() === c.id, asked = c.question, through = c.through;
       try {
         await c.update(current);
         // The question replaces the composer, so it takes over the keyboard and gives it back.
@@ -537,11 +577,11 @@ export class ChatView {
       }
       c.reading = false;
       if (!current()) { this.dirty = true; return; }
+      if (through !== c.through) c.retain(cx);
       cx.notify();
     });
   }
 
-  // Between snapshots only the turn's clock moves and older messages load ahead of the reader.
   tick(cx) {
     const c = this.current;
     if (!c || this.host.active() !== c.id) return;
@@ -557,12 +597,6 @@ export class ChatView {
     }
     const second = Math.floor(Date.now() / 1000);
     if (c.snapshot?.canStop && this.second !== second) { this.second = second; cx.notify(); }
-    if (!c.older || c.loading || c.historyError || c.anchor) return;
-    const { height } = c.scroll.viewport_size(), all = c.scroll.content_size().height;
-    if (height && (all <= height ? c.filled < 4 : !c.follow && c.scroll.offset().y < PREFETCH)) {
-      if (all <= height) c.filled++;
-      c.earlier(cx);
-    }
   }
 
   focus() { this.current.input.focus(); }
@@ -611,6 +645,21 @@ export class Chat extends ChatView {
   }
 }
 
+class HistoryRow extends View {
+  init({ c, r }) { this.c = c; this.r = r; }
+  render() { return block(theme(), this.c, this.r, false); }
+}
+
+function block(t, c, r, latest, pin = null) {
+  const key = rowKey(r);
+  return column().id("row-" + c.id + "/" + key).pt(r.event === "message" ? 16 : r.event === "turn" ? 0 : 10)
+    .on_size_change(({ height }, cx) => {
+      c.heights.set(key, height / Number(settings().zoom));
+      pin?.(cx);
+    })
+    .child(message(t, r, c, latest));
+}
+
 export function conversation(t, c, handle) {
   const { tab, id } = c, { active } = c.host;
   const b = c.bot() ?? { id: tab.owner, name: tab.title, project: tab.project };
@@ -630,13 +679,14 @@ export function conversation(t, c, handle) {
     .on_scroll_wheel((e, cx) => {
       // Scrolling up leaves at once, so a growing reply does not pull the reader back down.
       if (e.delta.y > 0 && c.scroll.offset().y > 0) c.leave();
-      cx.timer.after(40, cx => { if (active() === id) c.watch(cx); });
+      if (e.delta.y < 0 && !c.follow && away(c.scroll) <= END) c.rejoin();
+      if (c.watching) return;
+      c.watching = true;
+      cx.timer.after(40, cx => {
+        c.watching = false;
+        if (!c.closed && active() === id) c.watch(cx);
+      });
     });
-  if (c.older) {
-    scroll.child(row().h(40).child(c.historyError ? button(t, "older", "Couldn’t load earlier messages. Retry", (_e, cx) => { c.historyError = ""; c.earlier(cx); })
-      : c.loading ? spinner(t) : div()));
-    index++;
-  }
   if (c.truncated) { scroll.child(note(t, "Some earlier messages are unavailable.")); index++; }
   if (centered) {
     scroll.child(column().flex_1().justify_center().py(16).child(info));
@@ -651,25 +701,20 @@ export function conversation(t, c, handle) {
   const latest = lastOf(rows, r => r.event === "final");
   for (const r of rows) {
     const key = rowKey(r);
-    if (c.anchor?.key === key) {
-      // Overlap a viewport-sized spacer with the previous first row.
-      const { height, y } = c.anchor;
-      const shift = y - 40;
-      scroll.child(div().flex_none().h(height).mt(shift).mb(-height - shift));
+    if (c.anchor?.key === key && !c.follow) {
+      // Revealing a viewport-sized child puts its top at the requested offset.
+      const h = c.scroll.viewport_size().height, offset = c.anchor.offset;
+      scroll.child(div().flex_none().h(h).mt(offset).mb(-h - offset));
       c.scroll.scroll_to_item(index++);
     }
-    const block = column().id("row-" + id + "/" + key).pt(r.event === "message" ? 16 : r.event === "turn" ? 0 : 10)
-      .child(message(t, r, c, r === latest));
-    if (r === rows.at(-1)) block.on_size_change((_size, cx) => pin(cx));
-    scroll.child(block);
+    scroll.child(c.views.get(r) ?? block(t, c, r, r === latest, r === rows.at(-1) ? pin : null));
     index++;
   }
   end = index;
-  scroll.child(div().flex_none().h(20));
-  if (c.anchor) c.leave();
+  scroll.child(div().flex_none().h(FOOT));
+  c.anchor = null;
   // Consumed after layout, and a visible end stays put, so at the end this moves nothing.
   if (c.follow) c.scroll.scroll_to_item(end);
-  c.anchor = null;
   c.jump = !c.follow && away(c.scroll) > JUMP;
   // Like Orca, the jump floats over the feed, so showing it does not change any height.
   const feedBox = div().id("feed-area-" + id).relative().flex_1().min_h(c.report || asking ? "40%" : 80).w_full().child(scroll)
@@ -794,13 +839,20 @@ function diagnosis(t, c) {
     (_e, cx) => c.control(cx, state === "trust" ? "trust" : "retry"), { kind: "primary", disabled: !!c.busy })));
 }
 
-const toggle = (c, id) => (_e, cx) => { if (!c.expanded.delete(id)) c.expanded.add(id); cx.notify(); };
+const toggle = (c, id, turn = null) => (_e, cx) => {
+  if (!c.expanded.delete(id)) {
+    c.expanded.add(id);
+    c.leave();
+    if (turn?.from && !turn.loading) return c.loadDetails(turn, cx);
+  }
+  cx.notify();
+};
 
 // disclosure is one faint line that opens what it stands for.
-function disclosure(t, c, id, label, { glyph = null, failed = false, live = false } = {}) {
+function disclosure(t, c, id, label, { glyph = null, failed = false, live = false, turn = null } = {}) {
   const open = c.expanded.has(id);
   return h_flex().id(id).min_h(22).gap(6).items_center().cursor_pointer().role("button")
-    .text_color(failed ? t.blocked : live ? t.foreground : t.muted).hover(s => s.text_color(t.foreground)).on_click(toggle(c, id))
+    .text_color(failed ? t.blocked : live ? t.foreground : t.muted).hover(s => s.text_color(t.foreground)).on_click(toggle(c, id, turn))
     .when(!!glyph, el => el.child(svg(glyph).size(14).flex_none()))
     .child(div().min_w(0).truncate().child(label))
     .child(svg(icon(open ? "chevron-down" : "chevron-right")).size(13).flex_none());
@@ -835,9 +887,12 @@ function steps(t, c, group, id) {
 function turnRow(t, r, c, id) {
   const title = turnTitle(r), open = r.live || c.expanded.has(id);
   const box = v_flex().gap(8);
-  if (!r.live && r.details.length) box.child(disclosure(t, c, id, title));
+  if (!r.live && (r.from || r.details.length)) box.child(disclosure(t, c, id, title, { turn: r }));
   else box.child(h_flex().id(id).min_h(22).text_color(t.muted).child(title));
   if (!open) return box;
+  if (r.loading) return box.child(row().child(spinner(t)).child(note(t, "Loading steps…")));
+  if (r.error) return box.child(row().child(note(t, r.error, t.blocked))
+    .child(button(t, id + "-retry", "Retry", (_e, cx) => c.loadDetails(r, cx))));
   for (const [i, e] of r.details.entries()) {
     const key = id + "/" + (e.pos ?? i);
     if (e.steps) box.child(steps(t, c, e, key));
@@ -885,7 +940,8 @@ function attachments(t, r, c, folder, box) {
     const open = reveal => (_e, cx) => cx.spawn(async cx => {
       c.actionError = "";
       try { await desktop(path, reveal); } catch (e) { c.actionError = failure(e); }
-      cx.notify();
+      if (c.views.has(r)) c.parent.notify();
+      else cx.notify();
     });
     if (/\.(png|jpe?g|gif|webp)$/i.test(name) && !file.startsWith("/") && !file.split("/").includes("..")) {
       const src = c.previews.get(path)?.preview;
@@ -893,7 +949,7 @@ function attachments(t, r, c, folder, box) {
       box.child(h_flex().id("preview-" + path).self_start().w(240).max_w("100%").h(160).flex_none().items_center().justify_center()
         .overflow_hidden().rounded(6).border_1().border_color(t.border)
         .role("button").accessibility_label("Open " + name).tooltip(name).cursor_pointer().on_click(open(false))
-        .when(!c.previews.has(path), el => el.on_size_change((_size, cx) => c.loadPreview(path, cx)))
+        .when(!c.previews.has(path), el => el.on_size_change((_size, cx) => c.loadPreview(path, r, cx)))
         .child(src ? image(src).max_w("100%").max_h(160) : note(t, name).min_w(0).px(8).truncate()));
       if (folder === "input") continue;
     }

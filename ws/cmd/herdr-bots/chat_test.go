@@ -104,6 +104,17 @@ func chatCommands(c command, b bot.Bot) {
 	if len(decode[botjournal.Page](c.T, c.ok(show...)).Events) != 2 {
 		c.Fatal("missing history")
 	}
+	feed := append(show, "-view", "feed")
+	first := decode[botjournal.Page](c.T, c.ok(append(feed, "-limit", "1")...))
+	if !first.HasMore || len(first.Events) != 1 || first.Events[0].Event.Event != "conversation_created" {
+		c.Fatal(first)
+	}
+	tail := decode[botjournal.Page](c.T, c.ok(append(show, "-view", "journal", "-after", first.Next, "-through", first.Through)...))
+	if len(tail.Events) != 1 || tail.First != p.First || tail.Events[0].Event.MessageID != p.Events[0].Event.MessageID {
+		c.Fatal(tail)
+	}
+	c.problem(2, append(feed, "-before", p.First)...)
+	c.problem(2, append(show, "-view", "summary")...)
 	c.problem(2, append(show, "-run", r.ID)...)
 	c.problem(2, append(show, "-before", "?")...)
 	target := []string{"-json", "-bot", b.ID, "-conversation", "main", "-run", r.ID, "-attempt", "1"}

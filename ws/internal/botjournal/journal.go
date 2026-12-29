@@ -161,6 +161,10 @@ func Read(state string, pos Position, warn func(error)) ([]Event, Position, erro
 
 // Scan visits each complete event with its byte position in the journal.
 func Scan(state string, pos Position, warn func(error), visit func(Event, Position)) (Position, error) {
+	return scan(state, pos, Position{}, warn, visit)
+}
+
+func scan(state string, pos, through Position, warn func(error), visit func(Event, Position)) (Position, error) {
 	dir := filepath.Join(state, "journal")
 	files, err := os.ReadDir(dir)
 	if err != nil {
@@ -168,6 +172,9 @@ func Scan(state string, pos Position, warn func(error), visit func(Event, Positi
 	}
 	for _, file := range files {
 		name := file.Name()
+		if through.File != "" && name > through.File {
+			break
+		}
 		if name < pos.File || !strings.HasSuffix(name, ".jsonl") {
 			continue
 		}
@@ -180,7 +187,7 @@ func Scan(state string, pos Position, warn func(error), visit func(Event, Positi
 		}
 		_, err = f.Seek(pos.Offset, io.SeekStart)
 		reader := bufio.NewReader(f)
-		for err == nil {
+		for err == nil && (pos.File != through.File || pos.Offset < through.Offset) {
 			var line []byte
 			line, err = reader.ReadBytes('\n')
 			if err != nil {

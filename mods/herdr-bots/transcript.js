@@ -25,26 +25,19 @@ export function decode(entries) {
   return events;
 }
 
-// Finish a split event even when a backwards page starts in the middle of it.
-export async function readPage(load, through, before, after) {
-  let page = await load(through, before, after);
-  const entries = [...page.events];
-  through = page.through;
-  let truncated = page.historyTruncated;
-  if (after) {
-    while (page.hasMore) {
-      page = await load(through, null, page.next);
-      entries.push(...page.events);
-      truncated ||= page.historyTruncated;
-    }
-  } else {
-    while (page.hasOlder && entries[0]?.part > 1) {
-      page = await load(through, page.first);
-      entries.unshift(...page.events);
-      truncated ||= page.historyTruncated;
-    }
+// A single message can span several CLI responses.
+export async function readPage(load, through, after) {
+  const entries = [];
+  let truncated = false;
+  for (;;) {
+    const page = await load(through, after);
+    through = page.through;
+    for (const entry of page.events) entries.push(entry);
+    truncated ||= page.historyTruncated;
+    if (!page.hasMore) return { events: decode(entries), through, truncated };
+    if (!page.next || page.next === after) throw new Error("History cursor did not advance");
+    after = page.next;
   }
-  return { events: decode(entries), through, first: entries[0]?.pos ?? through, older: page.hasOlder, truncated };
 }
 
 export const attempt = e => e.run + "/" + e.attempt;
@@ -136,6 +129,7 @@ function outcome(e) {
 }
 
 const open = ["running", "question", "stopping", "reconciling"];
+export const liveTurn = s => s?.run && open.includes(s.state);
 
 // An idle chat passes a new message through its queue for a moment. The owner's own
 // stays in the feed then, so it does not leave for the queue and come back.
@@ -156,7 +150,7 @@ function groupSteps(items) {
   return details;
 }
 
-// Each conversation owns an append-only journal. Loading an earlier page starts a new one.
+// Each conversation owns an append-only journal.
 export function transcript(events) {
   const rows = [], turns = new Map(), tools = new Map(), questions = new Map(), texts = new Map(), last = new Map();
   const messages = new Set(), finished = new Set(), introductions = new Set();
@@ -195,6 +189,9 @@ export function transcript(events) {
         turn(e).at = e.at;
         if (e.handoff && moved) moved.handoff = e.handoff;
         moved = null;
+        break;
+      case "details":
+        turn(e).from ??= e.pos;
         break;
       case "text": {
         const details = (overlay ?? turn(e)).details;
@@ -256,6 +253,7 @@ export function transcript(events) {
         const text = row?.details[index];
         if (text && (e.text || e.silent || e.partial)) row.details.splice(index, 1);
         if (row) Object.assign(row, { endedAt: e.at, status: e.status, details: groupSteps(row.details) });
+        if (row?.from) row.final = e;
         // An interrupted reply stays readable without opening the turn.
         if (text && e.partial && !e.text) push({ ...text, partial: true });
         if ((e.text || e.files?.length) && !e.silent) push(e);
@@ -275,7 +273,7 @@ export function transcript(events) {
     const { run, attempt: n, tail, tools: live } = snapshot, current = attempt(snapshot);
     const result = rows.slice();
     // Live tools and text can change or disappear before they reach the journal.
-    if (run && !finished.has(current) && open.includes(snapshot.state)) {
+    if (liveTurn(snapshot) && !finished.has(current)) {
       const base = turns.get(current);
       const row = base ? { ...base, details: base.details.slice() } : newTurn({ run, attempt: n, pos: "live" });
       row.live = true;
@@ -284,7 +282,7 @@ export function transcript(events) {
       result[base ? result.indexOf(base) : result.length] = row;
     }
     // A turn without a clock or work of its own adds nothing.
-    return result.filter(r => r.event !== "turn" || r.live || r.details.length ||
+    return result.filter(r => r.event !== "turn" || r.live || r.from || r.details.length ||
       r.endedAt && !isNaN(Date.parse(r.at)) && !introductions.has(attempt(r)))
       .map(r => r.event === "turn" && !finished.has(attempt(r)) ? { ...r, details: groupSteps(r.details) } : r);
   }

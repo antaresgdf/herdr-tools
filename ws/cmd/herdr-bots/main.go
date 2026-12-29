@@ -60,6 +60,7 @@ const usage = `usage: herdr-bots <command> [flags] [args]
   chats set -bot SLUG -conversation ID -agent KEY [-model M] [-effort E]
   chats show -bot SLUG (-session SESSION | -run RUN [-view summary|journal])
   chats show -bot SLUG -conversation ID [-limit N] [-before P | -after P] [-through P]
+  chats show -bot SLUG -conversation ID -view feed|journal [-limit N] [-after P] [-through P] -json
   send -bot SLUG [-conversation ID -message-id ID] [-via terminal|panel] (-text TEXT | -text-file FILE) [-file PATH]... [-agent KEY [-model M] [-effort E]] [-fresh]
   queue edit -bot SLUG -conversation ID -message-id ID -text TEXT
   queue rm -bot SLUG -conversation ID -message-id ID
